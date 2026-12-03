@@ -1,0 +1,2489 @@
+<!DOCTYPE html>
+<html lang="uk" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
+<title>Масштабування: вертикальне, горизонтальне, HPA, stateless, балансування</title>
+<style>
+/* Лекція «Масштабування» — стилі. Проєкторні розміри: база 21px, код 18px. */
+:root {
+  --paper: #f4f6f9;
+  --surface: #ffffff;
+  --surface-2: #e9eef4;
+  --ink: #0f1b2d;
+  --ink-2: #3b4a5f;
+  --ink-3: #66758a;
+  --rule: #c9d2de;
+  --theory: #1d4ed8;
+  --theory-soft: #dbe5ff;
+  --live: #046c4e;
+  --live-soft: #d4f1e4;
+  --pause: #8a94a3;
+  --warn: #b42318;
+  --warn-soft: #fde4e1;
+  --ok: #046c4e;
+  --add-bg: #d9f5e3;
+  --add-ink: #0b4a2c;
+  --del-bg: #fde2e0;
+  --del-ink: #7c1d16;
+  --code-bg: #eef2f7;
+  --code-ink: #13233a;
+  --s1: #1d4ed8;
+  --s2: #c2410c;
+  --s3: #046c4e;
+  --s4: #7e22ce;
+  --s5: #a16207;
+  --grid: #d9e0e9;
+  --f-body: "Segoe UI", "Noto Sans", Ubuntu, Cantarell, "Helvetica Neue", Arial, sans-serif;
+  --f-display: Bahnschrift, "DIN Alternate", "Roboto Condensed", "Noto Sans Display", "Arial Narrow", "Segoe UI", sans-serif;
+  --f-mono: "JetBrains Mono", "Cascadia Mono", "Fira Code", "Source Code Pro", "DejaVu Sans Mono", Consolas, ui-monospace, monospace;
+  --bar-h: 118px;
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  --paper: #0c1626;
+  --surface: #12223a;
+  --surface-2: #1a2d48;
+  --ink: #e9eff7;
+  --ink-2: #b7c4d6;
+  --ink-3: #8797ad;
+  --rule: #2c4060;
+  --theory: #86a8ff;
+  --theory-soft: #1c3264;
+  --live: #4fd6a2;
+  --live-soft: #123d33;
+  --pause: #6b7788;
+  --warn: #ff8b7c;
+  --warn-soft: #4a1f1d;
+  --ok: #4fd6a2;
+  --add-bg: #12392a;
+  --add-ink: #b9f3d4;
+  --del-bg: #45191a;
+  --del-ink: #ffc9c3;
+  --code-bg: #0a1322;
+  --code-ink: #dfe8f4;
+  --s1: #86a8ff;
+  --s2: #ff9a62;
+  --s3: #4fd6a2;
+  --s4: #c79bff;
+  --s5: #f2c14e;
+  --grid: #22344f;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html { font-size: 21px; scroll-padding-top: calc(var(--bar-h) + 12px); }
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--f-body);
+  line-height: 1.55;
+  -webkit-text-size-adjust: 100%;
+}
+a { color: var(--theory); }
+:focus-visible { outline: 3px solid var(--theory); outline-offset: 2px; }
+code, kbd, pre, .mono { font-family: var(--f-mono); }
+code { font-size: 0.9em; background: var(--surface-2); padding: 0.05em 0.3em; border-radius: 3px; }
+kbd { font-size: 0.85em; border: 1px solid var(--rule); border-bottom-width: 2px; border-radius: 4px; padding: 0 0.35em; background: var(--surface); }
+
+/* ---------- Верхня панель: таймер + стрічка розкладу ---------- */
+.bar {
+  position: sticky; top: 0; z-index: 20;
+  background: var(--surface);
+  border-bottom: 1px solid var(--rule);
+  padding: 10px 24px 12px;
+}
+.bar-row { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+.clock {
+  font-family: var(--f-mono); font-variant-numeric: tabular-nums;
+  font-size: 2rem; font-weight: 700; letter-spacing: -0.02em; line-height: 1;
+  min-width: 5.2ch;
+}
+.clock.running { color: var(--live); }
+.bar button, .btn {
+  font: inherit; font-size: 0.8rem; color: var(--ink);
+  background: var(--surface-2); border: 1px solid var(--rule); border-radius: 6px;
+  padding: 0.3em 0.8em; cursor: pointer; line-height: 1.3;
+}
+.bar button:hover, .btn:hover { border-color: var(--ink-3); }
+.btn.primary { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.now { flex: 1 1 18rem; min-width: 0; font-size: 0.85rem; color: var(--ink-2); line-height: 1.3; }
+.now b { color: var(--ink); font-weight: 600; }
+.now .lag { display: inline-block; margin-left: 0.5em; padding: 0 0.45em; border-radius: 4px; font-weight: 600; }
+.now .lag.behind { background: var(--warn-soft); color: var(--warn); }
+.now .lag.ahead { background: var(--live-soft); color: var(--live); }
+.bar .spacer { flex: 1; }
+
+.strip {
+  position: relative; display: flex; height: 34px; margin-top: 10px;
+  border-radius: 5px; overflow: hidden; background: var(--surface-2);
+}
+.strip a {
+  position: relative; display: block; height: 100%;
+  border-right: 2px solid var(--surface);
+  text-decoration: none; color: var(--ink);
+  font-size: 0.62rem; line-height: 34px; padding: 0 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  background: var(--theory-soft);
+}
+.strip a[data-kind="live"] { background: var(--live-soft); }
+.strip a[data-kind="break"] { background: repeating-linear-gradient(45deg, var(--surface-2) 0 6px, var(--surface) 6px 12px); }
+.strip a.done { opacity: 0.55; }
+.strip a.viewing { box-shadow: inset 0 -5px 0 var(--ink); font-weight: 700; }
+.strip .fill { position: absolute; inset: 0 auto 0 0; background: color-mix(in srgb, var(--ink) 14%, transparent); pointer-events: none; }
+.strip .head { position: absolute; top: -3px; bottom: -3px; width: 3px; background: var(--warn); pointer-events: none; transform: translateX(-1px); }
+
+/* ---------- Розмітка блоків ---------- */
+main { max-width: 1320px; margin: 0 auto; padding: 0 24px 6rem; }
+.hero { padding: 3.2rem 0 2rem; display: grid; grid-template-columns: 9rem minmax(0, 1fr); gap: 0 2rem; }
+.hero h1 {
+  grid-column: 2; margin: 0;
+  font-family: var(--f-display); font-stretch: condensed; font-weight: 700;
+  font-size: clamp(2.2rem, 4.6vw, 3.6rem); line-height: 1.04; letter-spacing: -0.01em;
+  max-width: 22ch;
+}
+.hero p { grid-column: 2; margin: 1rem 0 0; color: var(--ink-2); max-width: 60ch; }
+.hero .keys { font-size: 0.8rem; color: var(--ink-3); }
+
+.block {
+  display: grid; grid-template-columns: 9rem minmax(0, 1fr); gap: 0 2rem;
+  padding: 2.6rem 0 2.4rem; border-top: 2px solid var(--rule);
+}
+.block > .gutter { grid-column: 1; }
+.block > .content { grid-column: 2; min-width: 0; }
+.gutter .mins {
+  position: sticky; top: calc(var(--bar-h) + 20px);
+  font-family: var(--f-display); font-stretch: condensed; font-weight: 700;
+  font-variant-numeric: tabular-nums; font-size: 1.9rem; line-height: 1; color: var(--theory); white-space: nowrap;
+}
+.gutter .mins small { display: block; white-space: normal; margin-top: 0.4rem; font-family: var(--f-body); font-stretch: normal; font-weight: 400; font-size: 0.75rem; color: var(--ink-3); }
+.block[data-kind="live"] .gutter .mins { color: var(--live); }
+.block[data-kind="break"] .gutter .mins { color: var(--pause); }
+.block h2 {
+  margin: 0 0 1rem; font-family: var(--f-display); font-stretch: condensed; font-weight: 700;
+  font-size: 2.1rem; line-height: 1.1; max-width: 30ch;
+}
+.block[data-kind="live"] h2 .tag { color: var(--live); }
+.block h3 { font-size: 1.15rem; margin: 2rem 0 0.6rem; line-height: 1.25; }
+.block h4 { font-size: 1rem; margin: 1.4rem 0 0.4rem; }
+.content > p, .content > ul, .content > ol, .prose p, .prose ul, .prose ol { max-width: 72ch; }
+.content p { margin: 0 0 0.9rem; }
+.content ul, .content ol { padding-left: 1.3em; margin: 0 0 1rem; }
+.content li { margin: 0.2rem 0; }
+.block.current-sched > .gutter .mins::after {
+  content: "зараз за розкладом"; display: block; margin-top: 0.4rem;
+  font-family: var(--f-body); font-stretch: normal; font-size: 0.7rem; font-weight: 600; color: var(--warn);
+}
+
+/* Визначення, формули, «якщо відстаємо», запитання */
+.def {
+  border-left: 5px solid var(--theory); background: var(--surface);
+  padding: 0.8rem 1.1rem; margin: 1.2rem 0; max-width: 76ch; border-radius: 0 6px 6px 0;
+}
+.def dfn { font-style: normal; font-weight: 700; }
+.formula {
+  font-family: "Cambria Math", "STIX Two Math", "Latin Modern Math", Cambria, Georgia, serif;
+  font-size: 1.35rem; padding: 0.7rem 1.1rem; margin: 1rem 0; background: var(--surface);
+  border: 1px solid var(--rule); border-radius: 6px; display: inline-block; max-width: 100%; overflow-x: auto;
+}
+.formula var { font-style: italic; }
+.formula .frac { display: inline-flex; flex-direction: column; vertical-align: middle; text-align: center; margin: 0 0.15em; }
+.formula .frac > span:first-child { border-bottom: 1.5px solid currentColor; padding: 0 0.2em; }
+.formula .frac > span { padding: 0 0.2em; }
+.formula + .where { font-size: 0.85rem; color: var(--ink-2); margin-top: -0.4rem; max-width: 72ch; }
+.behind-hint {
+  margin: 1.4rem 0 0; padding: 0.6rem 1rem; max-width: 76ch; font-size: 0.85rem;
+  background: var(--warn-soft); color: var(--ink); border-radius: 6px;
+}
+.behind-hint b { color: var(--warn); }
+.ask { margin-top: 2rem; padding: 1rem 1.2rem; border: 2px dashed var(--rule); border-radius: 8px; max-width: 80ch; }
+.ask h3 { margin: 0 0 0.5rem; font-size: 1rem; color: var(--ink-2); }
+.ask ol { margin: 0; }
+.ask details { margin-top: 0.3rem; font-size: 0.85rem; color: var(--ink-2); }
+.ask summary { cursor: pointer; color: var(--ink-3); }
+
+table.cmp { border-collapse: collapse; margin: 1rem 0 1.4rem; font-size: 0.85rem; width: 100%; max-width: 1080px; }
+.table-wrap { overflow-x: auto; }
+table.cmp th, table.cmp td { border-bottom: 1px solid var(--rule); padding: 0.45rem 0.7rem; text-align: left; vertical-align: top; }
+table.cmp th { font-weight: 700; background: var(--surface-2); }
+table.cmp tbody th { background: transparent; }
+
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 1.4rem; max-width: 1080px; }
+
+/* Схема архітектури */
+.arch { width: 100%; max-width: 1000px; height: auto; margin: 0.6rem 0 1rem; display: block; }
+.arch .node rect { fill: var(--surface); stroke: var(--ink-3); stroke-width: 1.5; }
+.arch .node.edge rect { stroke: var(--theory); stroke-width: 2.5; }
+.arch .node.db rect, .arch .node.db path, .arch .node.db ellipse { fill: var(--surface); stroke: var(--live); stroke-width: 2.5; }
+.arch .node.svc rect.shadow { fill: var(--surface-2); stroke: var(--ink-3); }
+.arch text { fill: var(--ink); font-family: var(--f-body); font-size: 17px; }
+.arch text.small { font-size: 13.5px; fill: var(--ink-2); }
+.arch text.mono { font-family: var(--f-mono); font-size: 14px; }
+.arch .wire { stroke: var(--ink-2); stroke-width: 2; fill: none; marker-end: url(#arrow); }
+.arch .wire.dash { stroke-dasharray: 6 5; }
+.arch #arrow path { fill: var(--ink-2); }
+
+/* ---------- Код кроків ---------- */
+.step { margin-top: 1.2rem; }
+.step-goal { font-size: 1.05rem; max-width: 76ch; }
+.cmds { margin: 1rem 0; max-width: 1080px; }
+.cmd {
+  display: flex; align-items: stretch; gap: 0; margin: 0.35rem 0;
+  background: var(--code-bg); border: 1px solid var(--rule); border-radius: 6px; overflow: hidden;
+}
+.cmd pre { flex: 1; margin: 0; padding: 0.5rem 0.9rem; font-size: 18px; line-height: 1.45; color: var(--code-ink); overflow-x: auto; }
+.cmd pre code { background: none; padding: 0; font-size: inherit; }
+.cmd pre::before { content: "$ "; color: var(--ink-3); user-select: none; }
+.cmd .copy { border: 0; border-left: 1px solid var(--rule); border-radius: 0; }
+.file { margin: 1.2rem 0; max-width: 1180px; border: 1px solid var(--rule); border-radius: 8px; overflow: hidden; background: var(--code-bg); }
+.file-head {
+  display: flex; align-items: center; gap: 0.8rem; flex-wrap: wrap;
+  padding: 0.45rem 0.8rem; background: var(--surface-2); border-bottom: 1px solid var(--rule);
+  font-size: 0.8rem;
+}
+.file-head .path { font-family: var(--f-mono); font-weight: 700; font-size: 18px; color: var(--ink); }
+.file-head .kind { color: var(--ink-3); }
+.file-head .kind.new { color: var(--live); font-weight: 600; }
+.file-head .kind.del { color: var(--warn); font-weight: 600; }
+.file-head .spacer { flex: 1; }
+.copy, .toggle {
+  font: inherit; font-size: 0.75rem; cursor: pointer; color: var(--ink);
+  background: var(--surface); border: 1px solid var(--rule); border-radius: 5px; padding: 0.25em 0.7em;
+}
+.copy.done { background: var(--live); color: var(--paper); border-color: var(--live); }
+.code {
+  margin: 0; padding: 0.7rem 0; overflow-x: auto; font-size: 18px; line-height: 1.5; color: var(--code-ink);
+  max-height: 34rem; overflow-y: auto; counter-reset: ln;
+}
+.code code { background: none; padding: 0; font-size: inherit; display: block; min-width: max-content; }
+.code.full code { padding: 0 1rem; }
+.code.full.numbered code { padding-left: 0; }
+.diff .ln { display: block; padding: 0 1rem 0 0; white-space: pre; }
+.diff .ln::before { display: inline-block; width: 2.2em; text-align: center; color: var(--ink-3); user-select: none; }
+.diff .ln.add { background: var(--add-bg); color: var(--add-ink); }
+.diff .ln.add::before { content: "+"; color: var(--add-ink); font-weight: 700; }
+.diff .ln.del { background: var(--del-bg); color: var(--del-ink); }
+.diff .ln.del::before { content: "−"; color: var(--del-ink); font-weight: 700; }
+.diff .ln.ctx::before { content: " "; }
+.diff .ln.hunk { color: var(--ink-3); background: var(--surface-2); font-style: italic; }
+.diff .ln.hunk::before { content: "⋯"; }
+.file[data-mode="diff"] .code.full { display: none; }
+.file[data-mode="full"] .code.diff { display: none; }
+.raw-store { display: none; }
+.expect { border-left: 5px solid var(--live); background: var(--surface); padding: 0.7rem 1.1rem; border-radius: 0 6px 6px 0; max-width: 80ch; margin: 1.2rem 0; }
+.expect h4, .behind-hint h4 { margin: 0 0 0.3rem; }
+.placeholder {
+  border: 2px dashed var(--warn); color: var(--warn); padding: 1rem 1.2rem; border-radius: 8px; font-weight: 600; max-width: 80ch;
+}
+
+/* ---------- Симулятори ---------- */
+.sim {
+  margin: 1.6rem 0; padding: 1.1rem 1.2rem 1.2rem; max-width: 1180px;
+  background: var(--surface); border: 1px solid var(--rule); border-radius: 10px;
+}
+.sim > h3 { margin: 0 0 0.3rem; }
+.sim > p.how { margin: 0 0 1rem; color: var(--ink-2); font-size: 0.85rem; max-width: 92ch; }
+.controls { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: 0.6rem 1.4rem; margin-bottom: 0.9rem; font-size: 0.8rem; }
+.controls label { display: flex; flex-direction: column; gap: 0.15rem; }
+.controls label.check { flex-direction: row; align-items: center; gap: 0.5rem; }
+.controls .lbl { display: flex; justify-content: space-between; gap: 0.5rem; }
+.controls output { font-family: var(--f-mono); font-weight: 700; color: var(--ink); }
+.controls input[type="range"] { width: 100%; accent-color: var(--theory); height: 1.4rem; }
+.controls input[type="checkbox"] { width: 1.1rem; height: 1.1rem; accent-color: var(--theory); }
+.controls select { font: inherit; font-size: 0.85rem; padding: 0.2rem 0.3rem; background: var(--surface); color: var(--ink); border: 1px solid var(--rule); border-radius: 5px; }
+.btnrow { display: flex; gap: 0.5rem; flex-wrap: wrap; margin: 0 0 0.8rem; }
+.seg { display: inline-flex; border: 1px solid var(--rule); border-radius: 6px; overflow: hidden; }
+.seg button { border: 0; border-radius: 0; border-right: 1px solid var(--rule); background: var(--surface); font: inherit; font-size: 0.8rem; padding: 0.3em 0.8em; cursor: pointer; color: var(--ink); }
+.seg button:last-child { border-right: 0; }
+.seg button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+.sim canvas { display: block; width: 100%; background: var(--paper); border-radius: 6px; border: 1px solid var(--rule); }
+.readout { display: flex; flex-wrap: wrap; gap: 0.4rem 1.6rem; margin-top: 0.7rem; font-size: 0.8rem; color: var(--ink-2); }
+.readout b { font-family: var(--f-mono); color: var(--ink); font-size: 0.95rem; }
+.readout .bad { color: var(--warn); }
+.legend { display: flex; flex-wrap: wrap; gap: 0.3rem 1.2rem; font-size: 0.75rem; color: var(--ink-2); margin-top: 0.4rem; }
+.legend i { display: inline-block; width: 1.4em; height: 0.35em; vertical-align: middle; margin-right: 0.35em; border-radius: 2px; }
+
+/* Симулятор 3: sticky vs stateless */
+.lb3 { display: grid; grid-template-columns: 1fr 2fr 1fr; gap: 1rem; align-items: start; }
+.lb3 .user, .lb3 .store, .lb3 .inst { border: 1.5px solid var(--rule); border-radius: 8px; padding: 0.6rem 0.8rem; background: var(--paper); font-size: 0.8rem; min-height: 6rem; }
+.lb3 .insts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.6rem; }
+.lb3 .inst h4, .lb3 .user h4, .lb3 .store h4 { margin: 0 0 0.3rem; font-size: 0.85rem; }
+.lb3 .inst.hit { border-color: var(--theory); box-shadow: 0 0 0 3px var(--theory-soft); }
+.lb3 .inst.dead { opacity: 0.45; border-style: dashed; border-color: var(--warn); }
+.lb3 .inst.dead h4::after { content: " (зупинено)"; color: var(--warn); }
+.lb3 .inst.pinned h4::after { content: " (сесія тут)"; color: var(--theory); font-weight: 600; }
+.lb3 .store.off { opacity: 0.35; }
+.lb3 .items { display: flex; flex-wrap: wrap; gap: 3px; min-height: 1.3rem; }
+.lb3 .items span { display: inline-block; min-width: 1.5em; text-align: center; font-family: var(--f-mono); font-size: 0.7rem; background: var(--theory-soft); border-radius: 3px; padding: 0 3px; }
+.lb3 .seen { font-size: 1.6rem; font-weight: 700; font-family: var(--f-mono); }
+.lb3 .seen.bad { color: var(--warn); }
+.log { font-family: var(--f-mono); font-size: 15px; max-height: 8.5rem; overflow-y: auto; margin-top: 0.8rem; background: var(--paper); border: 1px solid var(--rule); border-radius: 6px; padding: 0.4rem 0.7rem; }
+.log div.bad { color: var(--warn); }
+
+/* Симулятор 4: бекенди */
+.backends { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.8rem; margin-top: 0.8rem; }
+.be { border: 1.5px solid var(--rule); border-radius: 8px; padding: 0.5rem 0.7rem; background: var(--paper); font-size: 0.75rem; }
+.be.slow { border-color: var(--s2); }
+.be.out { opacity: 0.4; border-style: dashed; }
+.be h4 { margin: 0 0 0.3rem; font-size: 0.85rem; display: flex; justify-content: space-between; gap: 0.3rem; }
+.be .q { height: 9rem; display: flex; flex-direction: column-reverse; gap: 2px; border-bottom: 2px solid var(--ink-3); margin-bottom: 0.4rem; overflow: hidden; }
+.be .q i { display: block; height: 6px; border-radius: 1px; background: var(--theory); flex: none; }
+.be .q i.wait { background: var(--s2); }
+.be dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 0 0.5rem; }
+.be dt { color: var(--ink-3); }
+.be dd { margin: 0; text-align: right; font-family: var(--f-mono); font-weight: 700; }
+
+@media (max-width: 960px) {
+  html { font-size: 18px; }
+  .block, .hero { grid-template-columns: 1fr; }
+  .hero h1, .hero p, .block > .content { grid-column: 1; }
+  .gutter .mins { position: static; margin-bottom: 0.6rem; }
+  .two, .lb3 { grid-template-columns: 1fr; }
+  .backends { grid-template-columns: repeat(2, 1fr); }
+  .strip a { font-size: 0; }
+}
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; transition: none !important; } }
+@media print { .bar { position: static; } .sim { break-inside: avoid; } }
+
+</style>
+</head>
+<body>
+<header class="bar" id="bar">
+  <div class="bar-row">
+    <div class="clock" id="clock" aria-live="off">00:00</div>
+    <button type="button" id="t-start" class="btn primary" title="Старт / пауза (T)">Старт</button>
+    <button type="button" id="t-reset" class="btn">Скинути</button>
+    <div class="now" id="now">Таймер не запущено. <b>Т</b> — старт, ←/→ — блоки.</div>
+    <button type="button" id="nav-prev" class="btn" title="Попередній блок (←)">← Назад</button>
+    <button type="button" id="nav-next" class="btn" title="Наступний блок (→)">Далі →</button>
+    <button type="button" id="theme" class="btn" title="Світла / темна тема">Темна тема</button>
+  </div>
+  <nav class="strip" id="strip" aria-label="Блоки лекції за хвилинами"></nav>
+</header>
+
+<main id="main">
+<div class="hero">
+  <h1>Масштабування: вертикальне й горизонтальне, HPA, stateless-сервіси, балансування навантаження</h1>
+  <p>Мікросервісна архітектура та розподілені системи. Кафедра штучного інтелекту ХНУРЕ, Ігор Бібічков. 180 хвилин: теорія чергується з живим кодуванням демо <code>scaleshop</code> на Java 25 і Spring Boot 4.2.</p>
+  <p class="keys"><kbd>←</kbd> <kbd>→</kbd> попередній і наступний блок, <kbd>T</kbd> старт або пауза таймера. Стрічка вгорі — розклад пари: червона риска показує, де ми мали б бути зараз.</p>
+</div>
+
+<!-- ============================== 0–8 ============================== -->
+<section class="block" id="b-intro" data-start="0" data-end="8" data-kind="theory" data-short="Вступ">
+  <div class="gutter"><div class="mins">0–8<small>вступ і S0</small></div></div>
+  <div class="content">
+    <h2>Що таке масштабованість і чому «додати сервер» не завжди допомагає</h2>
+    <div class="def"><dfn>Масштабованість</dfn> — здатність системи обслуговувати зростаюче навантаження, коли їй додають ресурси, так, щоб пропускна здатність росла приблизно пропорційно, а затримка лишалась у межах цільового рівня (SLO).</div>
+    <p>Швидкодія й масштабованість — різні властивості. Швидкий сервіс може не масштабуватися зовсім: якщо кожен запит чекає на одне спільне блокування, друга копія сервісу лише додасть черги перед ним. І навпаки, повільний сервіс без спільного стану масштабується майже лінійно.</p>
+    <p>Ресурси можна додати двома способами. <b>Вертикально</b> (scale up) — дати тому самому процесу більше CPU і пам'яті. <b>Горизонтально</b> (scale out) — запустити більше однакових копій і розподілити між ними запити. Сьогодні ми пройдемо обидва шляхи на одному демо й побачимо, що саме заважає кожному з них.</p>
+    <div class="table-wrap"><table class="cmp">
+      <thead><tr><th></th><th>Вертикальне</th><th>Горизонтальне</th></tr></thead>
+      <tbody>
+        <tr><th>Що змінюємо</th><td>CPU і RAM одного екземпляра</td><td>Кількість екземплярів</td></tr>
+        <tr><th>Стеля</th><td>Найбільша машина або ліміт вузла</td><td>Спільні ресурси: БД, черга, блокування</td></tr>
+        <tr><th>Вимоги до коду</th><td>Майже жодних; важливо, щоб JVM бачила ліміти</td><td>Сервіс має бути stateless</td></tr>
+        <tr><th>Відмова</th><td>Один екземпляр — одна точка відмови</td><td>Втрата копії знижує потужність, але не зупиняє сервіс</td></tr>
+        <tr><th>Вартість</th><td>Росте швидше за потужність</td><td>Росте приблизно лінійно, плюс балансувальник</td></tr>
+      </tbody>
+    </table></div>
+
+    <h3>Архітектура демо scaleshop</h3>
+    <p>Інтернет-магазин із трьох застосунків за вхідним nginx. Каталог має CPU-важкий ендпоінт <code>quote</code> (ціноутворення методом Монте-Карло) — на ньому ми бачитимемо CPU-ліміти й HPA. Кошик у стартері тримає дані в пам'яті — на ньому зламаємо горизонтальне масштабування, а потім полагодимо. Кожна відповідь має заголовок <code>X-Served-By</code>, тож розподіл запитів між репліками видно прямо у фронтенді.</p>
+    <svg class="arch" viewBox="0 0 1000 380" role="img" aria-labelledby="arch-t">
+      <title id="arch-t">Схема демо: браузер, edge nginx, frontend, catalog-service і cart-service у кількох репліках, одна БД PostgreSQL зі схемами catalog і cart</title>
+      <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z"/></marker></defs>
+      <g class="node"><rect x="14" y="160" width="128" height="60" rx="8"/><text x="78" y="196" text-anchor="middle">браузер</text></g>
+      <g class="node edge"><rect x="200" y="150" width="170" height="80" rx="8"/><text x="285" y="184" text-anchor="middle">edge</text><text class="small" x="285" y="208" text-anchor="middle">nginx, хост :8080</text></g>
+      <g class="node"><rect x="450" y="22" width="230" height="64" rx="8"/><text x="565" y="50" text-anchor="middle">frontend</text><text class="small" x="565" y="72" text-anchor="middle">nginx + React SPA</text></g>
+      <g class="node svc"><rect class="shadow" x="462" y="146" width="230" height="64" rx="8"/><rect class="shadow" x="456" y="140" width="230" height="64" rx="8"/><rect x="450" y="134" width="230" height="64" rx="8"/><text x="565" y="162" text-anchor="middle">catalog-service ×N</text><text class="small mono" x="565" y="184" text-anchor="middle">/api/catalog/**</text></g>
+      <g class="node svc"><rect class="shadow" x="462" y="300" width="230" height="64" rx="8"/><rect class="shadow" x="456" y="294" width="230" height="64" rx="8"/><rect x="450" y="288" width="230" height="64" rx="8"/><text x="565" y="316" text-anchor="middle">cart-service ×N</text><text class="small mono" x="565" y="338" text-anchor="middle">/api/cart/**</text></g>
+      <g class="node db"><rect x="770" y="190" width="214" height="110" rx="14"/><text x="877" y="222" text-anchor="middle">PostgreSQL 18</text><text class="small" x="877" y="246" text-anchor="middle">БД scaleshop</text><text class="small" x="877" y="268" text-anchor="middle">схеми catalog і cart,</text><text class="small" x="877" y="288" text-anchor="middle">роль на сервіс</text></g>
+      <path class="wire" d="M142,190 L198,190"/>
+      <path class="wire" d="M370,170 C410,170 410,54 448,54"/>
+      <path class="wire" d="M370,182 L448,170"/>
+      <path class="wire" d="M370,210 C410,210 410,320 448,320"/>
+      <path class="wire dash" d="M600,288 L600,214"/>
+      <text class="small mono" x="610" y="258">RestClient</text>
+      <path class="wire" d="M694,174 C730,174 740,220 768,226"/>
+      <path class="wire" d="M694,326 C730,326 740,270 768,264"/>
+    </svg>
+    <p>Обидва Java-сервіси побудовані однаково: <code>controller → service → repository</code>, DTO — records, доступ до БД через <code>JdbcClient</code>, схема — через Flyway, стан — через Actuator. Одна БД на два сервіси зі схемою й роллю на кожен — поширений компроміс «shared database, schema per service»: сервіс не бачить чужих таблиць, але база спільна. Ближче до кінця пари саме вона стане вузьким місцем.</p>
+
+    <div class="step" id="step-S0"><h3>S0. Запуск стартера</h3><p class="step-goal"><b>Мета.</b> Підняти стартер однією командою і переконатися, що всі функції працюють з однією реплікою кожного сервісу.</p><h4>Команди</h4><div class="cmds"><div class="cmd"><pre><code>docker compose up -d --build</code></pre><button type="button" class="copy">Копіювати</button></div><div class="cmd"><pre><code>scripts/smoke.sh</code></pre><button type="button" class="copy">Копіювати</button></div></div><div class="expect"><h4>Що мають побачити студенти</h4><p>На http://localhost:8080 — каталог товарів, кошик і панель «Розподіл запитів»: у кожного сервісу одне значення X-Served-By. scripts/smoke.sh завершується без помилок (список товарів, quote, кошик, X-Served-By).</p></div><p class="behind-hint"><b>Якщо відстаємо:</b> Запустити стартер до початку пари, показати лише браузер.</p></div>
+
+    <p class="behind-hint"><b>Якщо відстаємо:</b> запустити стартер до початку пари, показати лише браузер.</p>
+    <aside class="ask"><h3>Запитання до аудиторії</h3><ol>
+      <li>Сервіс під навантаженням відповідає вдвічі повільніше. Чому друга копія може нічого не змінити?</li>
+      <li>Що на цій схемі спільне для всіх реплік і тому обмежує горизонтальне масштабування?</li>
+    </ol></aside>
+  </div>
+</section>
+
+<!-- ============================== 8–22 ============================== -->
+<section class="block" id="b-laws" data-start="8" data-end="22" data-kind="theory" data-short="Метрики й закони">
+  <div class="gutter"><div class="mins">8–22<small>теорія, симулятор USL</small></div></div>
+  <div class="content">
+    <h2>Метрики й закони масштабування</h2>
+    <p>Щоб говорити про масштабування предметно, потрібні три величини. <b>Пропускна здатність</b> (throughput, λ) — скільки запитів за секунду система завершує. <b>Затримка</b> (latency, W) — скільки триває один запит з погляду клієнта, включно з очікуванням у черзі. <b>Конкурентність</b> (L) — скільки запитів одночасно перебуває всередині системи.</p>
+    <div class="def"><dfn>Перцентиль p95</dfn> — значення затримки, швидше за яке завершуються 95 % запитів. Середнє приховує хвіст: 5 % повільних запитів при 100 RPS — це 300 незадоволених користувачів щохвилини. SLO формулюють через p95 або p99, а не через середнє.</div>
+    <p>Хвіст важливіший, ніж здається. Якщо сторінка викликає 100 бекендів паралельно і кожен лише в 1 % випадків відповідає довше за свій p99, то сторінка чекає на повільну відповідь з імовірністю 1 − 0,99<sup>100</sup> ≈ 63 %. Чим ширший fan-out, тим більше p99 окремого сервісу стає медіаною для користувача.</p>
+
+    <h3>Закон Літтла</h3>
+    <div class="formula"><var>L</var> = <var>λ</var> · <var>W</var></div>
+    <p class="where">Середня кількість запитів у системі дорівнює інтенсивності надходження, помноженій на середній час перебування. Закон не залежить від розподілів і працює для будь-якої стійкої системи: сервісу, пулу з'єднань, черги.</p>
+    <div class="sim" id="little">
+      <div class="controls">
+        <label><span class="lbl">λ, запитів/с <output id="lt-l-o"></output></span><input type="range" id="lt-l" min="10" max="2000" step="10" value="400"></label>
+        <label><span class="lbl">W, мс <output id="lt-w-o"></output></span><input type="range" id="lt-w" min="5" max="1000" step="5" value="50"></label>
+      </div>
+      <div class="readout"><span>L = λ · W = <b id="lt-r"></b> одночасних запитів</span><span>потоків Tomcat за замовчуванням: <b>200</b></span></div>
+    </div>
+    <p>Практичний висновок: коли затримка БД зростає з 5 до 50 мс, кількість одночасно зайнятих з'єднань пулу зростає вдесятеро при тому самому RPS. Пул вичерпується, запити стають у чергу, і затримка росте далі. Так одна повільна залежність «з'їдає» потоки всього сервісу.</p>
+
+    <h3>Закон Амдала</h3>
+    <div class="formula"><var>S</var>(<var>N</var>) = <span class="frac"><span>1</span><span>(1 − <var>p</var>) + <var>p</var> / <var>N</var></span></span></div>
+    <p class="where"><var>p</var> — частка роботи, яку можна розпаралелити, <var>N</var> — кількість процесорів або реплік. Навіть за <var>N</var> → ∞ прискорення не перевищить 1 / (1 − <var>p</var>): якщо 5 % роботи послідовні, стеля — двадцятикратне прискорення.</p>
+
+    <h3>Універсальний закон масштабованості (USL, Neil Gunther)</h3>
+    <div class="formula"><var>C</var>(<var>N</var>) = <span class="frac"><span><var>N</var></span><span>1 + <var>α</var>(<var>N</var> − 1) + <var>β</var><var>N</var>(<var>N</var> − 1)</span></span></div>
+    <p class="where"><var>α</var> — конкуренція (contention): очікування спільного ресурсу, черга на блокування. <var>β</var> — когерентність (coherency): ціна узгодження копій між собою, яка росте як квадрат кількості учасників. За <var>β</var> = 0 USL збігається з законом Амдала, де <var>α</var> = 1 − <var>p</var>. За <var>β</var> &gt; 0 крива має пік у точці <var>N</var>* = √((1 − <var>α</var>) / <var>β</var>), після якого додавання реплік <em>зменшує</em> пропускну здатність.</p>
+    <div class="sim" id="sim-usl">
+      <h3>Симулятор 1. USL і Амдал</h3>
+      <p class="how">Рухайте α і β та дивіться, як змінюється крива відносної пропускної здатності C(N). Сіра пряма — ідеальне лінійне масштабування, пунктир — Амдал з тим самим α (без когерентності), суцільна — USL. Вертикальна риска — вибране N, кружок — пік N*. Спробуйте β = 0: піку немає, крива лише насичується. Потім дайте β = 0,001: 64 репліки дають менше, ніж 16.</p>
+      <div class="controls">
+        <label><span class="lbl">α, конкуренція <output id="usl-a-o"></output></span><input type="range" id="usl-a" min="0" max="0.3" step="0.005" value="0.05"></label>
+        <label><span class="lbl">β, когерентність <output id="usl-b-o"></output></span><input type="range" id="usl-b" min="0" max="0.01" step="0.0001" value="0.001"></label>
+        <label><span class="lbl">N, реплік <output id="usl-n-o"></output></span><input type="range" id="usl-n" min="1" max="64" step="1" value="16"></label>
+      </div>
+      <canvas id="usl-c" height="380"></canvas>
+      <div class="legend"><span><i style="background:var(--ink-3)"></i>лінійно</span><span><i style="background:var(--s2)"></i>Амдал (β = 0)</span><span><i style="background:var(--s1)"></i>USL</span></div>
+      <div class="readout" id="usl-r"></div>
+    </div>
+
+    <h3>AKF Scale Cube</h3>
+    <p>Мартін Еббот і Майкл Фішер описали три незалежні осі масштабування. Мікросервіси — це вісь Y; сьогоднішня пара — переважно про вісь X.</p>
+    <div class="table-wrap"><table class="cmp">
+      <thead><tr><th>Вісь</th><th>Що робимо</th><th>Приклад у scaleshop</th><th>Що обмежує</th></tr></thead>
+      <tbody>
+        <tr><th>X — клонування</th><td>Однакові копії за балансувальником</td><td><code>cart-service ×3</code></td><td>Спільний стан і БД</td></tr>
+        <tr><th>Y — функціональний поділ</th><td>Розбиття за функціями або сервісами</td><td>catalog і cart окремо</td><td>Мережеві виклики, узгодженість</td></tr>
+        <tr><th>Z — поділ даних</th><td>Шардинг за ключем (клієнт, регіон)</td><td>кошики за хешем <code>cartId</code></td><td>Маршрутизація, перебалансування шардів</td></tr>
+      </tbody>
+    </table></div>
+    <p class="behind-hint"><b>Якщо відстаємо:</b> USL і AKF — по одному реченню, симулятор пропустити.</p>
+    <aside class="ask"><h3>Запитання до аудиторії</h3><ol>
+      <li>Сервіс тримає 400 RPS із середньою затримкою 50 мс. Скільки потоків зайнято в середньому? Що станеться, коли БД сповільниться до 500 мс?</li>
+      <li>Наведіть приклад β-ефекту в мікросервісах: що саме мусять узгоджувати між собою репліки?</li>
+    </ol></aside>
+  </div>
+</section>
+
+<!-- ============================== 22–34 ============================== -->
+<section class="block" id="b-vertical" data-start="22" data-end="34" data-kind="theory" data-short="Вертикальне">
+  <div class="gutter"><div class="mins">22–34<small>теорія, симулятор throttling</small></div></div>
+  <div class="content">
+    <h2>Вертикальне масштабування і JVM у контейнері</h2>
+    <p>Вертикальне масштабування найпростіше: код не змінюється. Але в нього три межі. Перша — стеля: найбільший вузол кластера. Друга — ціна: потужніші машини дорожчають швидше, ніж ростуть. Третя — відмовостійкість: один великий екземпляр лишається однією точкою відмови. І є четверта межа, специфічна для контейнерів: процес мусить <em>знати</em> свої ліміти.</p>
+
+    <h3>Як JVM бачить контейнер</h3>
+    <p>Сучасна JVM за замовчуванням увімкнює <code>-XX:+UseContainerSupport</code> і читає ліміти з cgroup. Кількість процесорів (<code>Runtime.availableProcessors()</code>) вона обчислює з CPU-квоти, округлюючи вгору: ліміт 0,5 CPU дає 1 процесор, 2 CPU — 2. Від цього числа залежать розміри пулів: ForkJoin common pool, кількість потоків GC, вибір збирача сміття.</p>
+    <div class="table-wrap"><table class="cmp">
+      <thead><tr><th>Прапорець</th><th>Що задає</th><th>Типове значення</th></tr></thead>
+      <tbody>
+        <tr><td><code>-XX:MaxRAMPercentage</code></td><td>Максимальний heap як частка ліміту пам'яті контейнера</td><td>25 %. У контейнері з 512 MiB heap буде лише 128 MiB. Для сервісів зазвичай ставлять 70–75 %, лишаючи місце для metaspace, стеків потоків і буферів</td></tr>
+        <tr><td><code>-XX:ActiveProcessorCount</code></td><td>Перевизначає, скільки CPU бачить JVM</td><td>Обчислюється з квоти. Явно задають, коли ліміту CPU немає, але пули мають бути малими</td></tr>
+        <tr><td><code>-XX:InitialRAMPercentage</code></td><td>Початковий heap</td><td>1,5625 %. Для передбачуваного старту часто ставлять рівним максимальному</td></tr>
+      </tbody>
+    </table></div>
+
+    <h3>CFS-квоти і throttling</h3>
+    <div class="def"><dfn>CPU-ліміт у Linux</dfn> — це не «половина ядра», а бюджет часу: <code>quota</code> мікросекунд процесорного часу на кожен <code>period</code> (типово 100 мс), спільний для всіх потоків контейнера. У cgroup v2 це файл <code>cpu.max</code>, наприклад <code>50000 100000</code>. Коли потоки вичерпали квоту, ядро заморожує контейнер до кінця періоду — це <dfn>throttling</dfn>.</div>
+    <p>Підступність у тому, що квота витрачається паралельно. Вісім потоків на восьми ядрах з'їдають квоту 50 мс за 6,25 мс, а потім контейнер стоїть 93,75 мс. Середнє завантаження CPU виглядає скромним, а p99 затримки стрибає на сотню мілісекунд. Тому JVM, яка «думає», що має 8 процесорів у контейнері з лімітом 0,5 CPU, поводиться гірше за ту, що бачить один.</p>
+    <div class="sim" id="sim-cfs">
+      <h3>Симулятор 2. CPU-ліміт і throttling</h3>
+      <p class="how">Модель одного контейнера протягом двох секунд. Запити надходять випадково (пуассонівський потік, однаковий для всіх налаштувань), кожному потрібна задана кількість мілісекунд CPU; пул потоків обробляє стільки запитів одночасно, скільки в нього потоків (але не більше 8 ядер хоста). Кожну мілісекунду працюючі потоки витрачають квоту; коли вона закінчилась, контейнер стоїть до кінця періоду (червоні смуги). Верхня доріжка — скільки потоків працює, нижня — затримка кожного запиту в момент завершення. Позначте «JVM бачить 8 CPU хоста» — пул розростеться до 8 потоків і додасться сплеск потоків GC; квота згорятиме за кілька мілісекунд, а хвіст затримки виросте.</p>
+      <div class="controls">
+        <label><span class="lbl">квота, мс CPU за період <output id="cfs-q-o"></output></span><input type="range" id="cfs-q" min="10" max="400" step="5" value="50"></label>
+        <label><span class="lbl">період, мс <output id="cfs-p-o"></output></span><input type="range" id="cfs-p" min="20" max="200" step="10" value="100"></label>
+        <label><span class="lbl">потоків у пулі <output id="cfs-t-o"></output></span><input type="range" id="cfs-t" min="1" max="16" step="1" value="1"></label>
+        <label><span class="lbl">CPU на запит, мс <output id="cfs-c-o"></output></span><input type="range" id="cfs-c" min="1" max="60" step="1" value="8"></label>
+        <label><span class="lbl">запитів за секунду <output id="cfs-r-o"></output></span><input type="range" id="cfs-r" min="5" max="200" step="5" value="40"></label>
+        <label class="check"><input type="checkbox" id="cfs-jvm"> JVM бачить 8 CPU хоста (без container awareness)</label>
+      </div>
+      <canvas id="cfs-c-v" height="400"></canvas>
+      <div class="legend"><span><i style="background:var(--s1)"></i>працюючі потоки</span><span><i style="background:var(--warn)"></i>throttled</span><span><i style="background:var(--s2)"></i>затримка запиту</span></div>
+      <div class="readout" id="cfs-rd"></div>
+    </div>
+
+    <h3>Requests, limits і QoS у Kubernetes</h3>
+    <p><code>requests</code> — те, що планувальник резервує на вузлі і від чого HPA рахує відсоток завантаження. <code>limits</code> — стеля: для CPU перевищення означає throttling, для пам'яті — OOMKill. З комбінації визначається клас QoS, від якого залежить, кого вузол виселить першим при нестачі пам'яті.</p>
+    <div class="table-wrap"><table class="cmp">
+      <thead><tr><th>QoS-клас</th><th>Умова</th><th>Виселяється</th></tr></thead>
+      <tbody>
+        <tr><th>Guaranteed</th><td>У кожного контейнера requests = limits для CPU і пам'яті</td><td>Останнім</td></tr>
+        <tr><th>Burstable</th><td>Хоча б один request або limit задано, але не як у Guaranteed</td><td>Після BestEffort</td></tr>
+        <tr><th>BestEffort</th><td>Жодних requests і limits</td><td>Першим</td></tr>
+      </tbody>
+    </table></div>
+    <p>Вертикальне масштабування в Kubernetes автоматизує <b>VPA</b> (Vertical Pod Autoscaler): він спостерігає за споживанням і рекомендує або виставляє нові requests. Раніше зміна ресурсів означала перестворення пода. З Kubernetes 1.35 <b>in-place resize</b> подів стабільний (GA): CPU і пам'ять змінюються без перезапуску, а режим VPA <code>InPlaceOrRecreate</code> перебуває в beta. Для JVM є нюанс: heap, розрахований від ліміту під час старту, сам не виросте — збільшення пам'яті in-place без перезапуску JVM мало що дасть.</p>
+    <p class="behind-hint"><b>Якщо відстаємо:</b> VPA та in-place resize — одним реченням.</p>
+    <aside class="ask"><h3>Запитання до аудиторії</h3><ol>
+      <li>Контейнер має ліміт 1 CPU і середнє завантаження 40 %, але p99 затримки — 300 мс. Що перевірите першим?</li>
+      <li>Чому heap 128 MiB у контейнері з 512 MiB — не помилка JVM, а очікувана поведінка?</li>
+    </ol></aside>
+  </div>
+</section>
+
+<!-- ============================== 34–44 S1 ============================== -->
+<section class="block" id="b-s1" data-start="34" data-end="44" data-kind="live" data-short="S1 Вертикальне">
+  <div class="gutter"><div class="mins">34–44<small>живе кодування</small></div></div>
+  <div class="content">
+    <h2><span class="tag">S1.</span> Вертикальне масштабування в Compose</h2>
+    <p>Обмежуємо catalog-service за CPU і пам'яттю, задаємо JVM частку heap і перевіряємо через <code>/api/catalog/instance</code>, що JVM бачить ліміт. Потім міряємо k6 ендпоінт <code>quote</code> до і після зміни ліміту.</p>
+    <div class="step" id="step-S1"><h3>S1. Вертикальне масштабування: ліміти CPU і пам'яті</h3><p class="step-goal"><b>Мета.</b> Обмежити catalog-service за CPU і пам'яттю в Compose та показати, що JVM бачить ліміт контейнера (availableProcessors, розмір heap), а p95 залежить від виділених ядер.</p><h4>Файли</h4><div class="file" data-mode="diff"><div class="file-head"><span class="path">compose.yaml</span><span class="kind">зміни: +9 −0</span><span class="spacer"></span><button type="button" class="toggle">Показати весь файл</button><button type="button" class="copy" data-copy="code-S1-compose-yaml" title="Копіюється весь файл після кроку">Копіювати файл</button></div><pre class="code diff"><code><span class="ln hunk">рядки 25–39</span><span class="ln ctx">    container_name: catalog-service</span><span class="ln ctx">    environment:</span><span class="ln ctx">      DB_HOST: postgres</span><span class="ln add">      # Heap = 75% of the container memory limit (default is 25%). The JVM reads the cgroup limit, not the host RAM.</span><span class="ln add">      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=75"</span><span class="ln add">    deploy:</span><span class="ln add">      resources:</span><span class="ln add">        limits:</span><span class="ln add">          # CFS quota in cores: 0.5 = 50 ms of CPU time per 100 ms period. The JVM rounds it up for availableProcessors.</span><span class="ln add">          # Change it without editing the file:  CATALOG_CPUS=0.5 docker compose up -d catalog-service</span><span class="ln add">          cpus: ${CATALOG_CPUS:-1.0}</span><span class="ln add">          memory: 512M # above the limit the kernel OOM-kills the container</span><span class="ln ctx">    ports:</span><span class="ln ctx">      - "8081:8080"</span><span class="ln ctx">    depends_on:</span></code></pre><pre class="code full"><code id="code-S1-compose-yaml">name: scaleshop
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: scaleshop
+    ports:
+      - "127.0.0.1:${PG_PORT:-5432}:5432"   # PG_PORT=5433 if a local PostgreSQL already uses 5432
+    volumes:
+      - pgdata:/var/lib/postgresql # PostgreSQL 18 images keep data in /var/lib/postgresql/18/docker
+      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d scaleshop"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  catalog-service:
+    image: scaleshop/catalog-service:dev
+    build:
+      context: .
+      dockerfile: catalog-service/Dockerfile
+    container_name: catalog-service
+    environment:
+      DB_HOST: postgres
+      # Heap = 75% of the container memory limit (default is 25%). The JVM reads the cgroup limit, not the host RAM.
+      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=75"
+    deploy:
+      resources:
+        limits:
+          # CFS quota in cores: 0.5 = 50 ms of CPU time per 100 ms period. The JVM rounds it up for availableProcessors.
+          # Change it without editing the file:  CATALOG_CPUS=0.5 docker compose up -d catalog-service
+          cpus: ${CATALOG_CPUS:-1.0}
+          memory: 512M # above the limit the kernel OOM-kills the container
+    ports:
+      - "8081:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck: &amp;actuator-health
+      # The JRE image has no HTTP client, so the check talks to Actuator over bash's /dev/tcp.
+      test:
+        - CMD
+        - bash
+        - -c
+        - &gt;-
+          exec 3&lt;&gt;/dev/tcp/127.0.0.1/8080 &amp;&amp;
+          printf 'GET /actuator/health HTTP/1.0\r\nHost: localhost\r\n\r\n' &gt;&amp;3 &amp;&amp;
+          grep -q '"status":"UP"' &lt;&amp;3
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 20s
+
+  cart-service:
+    image: scaleshop/cart-service:dev
+    build:
+      context: .
+      dockerfile: cart-service/Dockerfile
+    container_name: cart-service
+    environment:
+      DB_HOST: postgres
+      CATALOG_BASE_URL: http://catalog-service:8080
+    ports:
+      - "8082:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck: *actuator-health
+
+  frontend:
+    image: scaleshop/frontend:dev
+    build:
+      context: ./frontend
+
+  edge:
+    image: scaleshop/edge:dev
+    build:
+      context: ./edge
+    environment:
+      FRONTEND_HOST: frontend
+      CATALOG_HOST: catalog-service
+      CART_HOST: cart-service
+    ports:
+      - "8080:80"
+    depends_on:
+      frontend:
+        condition: service_started
+      catalog-service:
+        condition: service_healthy
+      cart-service:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+</code></pre></div><h4>Команди</h4><div class="cmds"><div class="cmd"><pre><code>CATALOG_CPUS=0.5 docker compose up -d --wait catalog-service   # --wait: чекати, поки healthcheck JVM стане healthy</code></pre><button type="button" class="copy">Копіювати</button></div><div class="cmd"><pre><code>docker compose restart edge   # edge стартера резолвить імена лише під час старту, а контейнер catalog створено заново</code></pre><button type="button" class="copy">Копіювати</button></div><div class="cmd"><pre><code>curl -s http://localhost:8080/api/catalog/instance   # availableProcessors, maxHeapMb</code></pre><button type="button" class="copy">Копіювати</button></div><div class="cmd"><pre><code>RATE=15 scripts/load-compose.sh   # запам'ятати http_req_duration p(95)</code></pre><button type="button" class="copy">Копіювати</button></div><div class="cmd"><pre><code>CATALOG_CPUS=2 docker compose up -d --wait catalog-service &amp;&amp; docker compose restart edge</code></pre><button type="button" class="copy">Копіювати</button></div><div class="cmd"><pre><code>curl -s http://localhost:8080/api/catalog/instance</code></pre><button type="button" class="copy">Копіювати</button></div><div class="cmd"><pre><code>RATE=15 scripts/load-compose.sh   # порівняти p(95)</code></pre><button type="button" class="copy">Копіювати</button></div></div><div class="expect"><h4>Що мають побачити студенти</h4><p>availableProcessors = 1 при CATALOG_CPUS=0.5 і 2 при CATALOG_CPUS=2; maxHeapMb ≈ 380 (75 % від 512M замість типових 25 %). З двома ядрами p95 помітно нижчий: при 0.5 CPU запити стоять у черзі через CFS-тротлінг.</p></div><p class="behind-hint"><b>Якщо відстаємо:</b> Пропустити другий прогін k6: показати лише availableProcessors при 0.5 і 2 CPU та пояснити тротлінг на симуляторі.</p></div>
+  </div>
+</section>
+
+<!-- ============================== 44–56 ============================== -->
+<section class="block" id="b-stateless" data-start="44" data-end="56" data-kind="theory" data-short="Stateless">
+  <div class="gutter"><div class="mins">44–56<small>теорія, симулятор сесій</small></div></div>
+  <div class="content">
+    <h2>Горизонтальне масштабування і stateless-сервіси</h2>
+    <div class="def"><dfn>Stateless-сервіс</dfn> — сервіс, екземпляр якого не зберігає між запитами нічого, що потрібно для обробки наступного запиту. Будь-яку репліку можна вбити або додати в будь-який момент, і користувач цього не помітить. Стан при цьому не зникає — він переїжджає у зовнішнє сховище: БД, Redis, об'єктне сховище, брокер повідомлень.</div>
+    <p>Архітектура <b>shared-nothing</b> — це вимога, щоб репліки не ділили між собою пам'ять і диск, а координувались лише через зовнішні сервіси. Тоді вісь X куба AKF працює: балансувальник може надіслати запит куди завгодно.</p>
+    <h3>Три фактори з The Twelve-Factor App</h3>
+    <div class="table-wrap"><table class="cmp">
+      <thead><tr><th>Фактор</th><th>Вимога</th><th>Що це означає для Spring Boot</th></tr></thead>
+      <tbody>
+        <tr><th>VI. Processes</th><td>Процеси stateless і нічого не ділять</td><td>Жодних <code>static Map</code> з даними користувачів, жодних файлів на локальному диску</td></tr>
+        <tr><th>VIII. Concurrency</th><td>Масштабування — запуском більшої кількості процесів</td><td>Однаковий образ, конфігурація через змінні оточення</td></tr>
+        <tr><th>IX. Disposability</th><td>Швидкий старт і коректна зупинка</td><td>Graceful shutdown увімкнено за замовчуванням з Boot 3.4: при SIGTERM сервер дообслуговує поточні запити й не приймає нових</td></tr>
+      </tbody>
+    </table></div>
+    <h3>Де ховається стан</h3>
+    <div class="table-wrap"><table class="cmp">
+      <thead><tr><th>Вид стану</th><th>Що ламається при N &gt; 1</th><th>Куди перенести</th></tr></thead>
+      <tbody>
+        <tr><th>HTTP-сесія, кошик у пам'яті</th><td>Наступний запит потрапляє на іншу репліку, де даних немає</td><td>БД, Redis (Spring Session), або токен на клієнті</td></tr>
+        <tr><th>Локальний кеш</th><td>Репліки віддають різні версії даних</td><td>Короткий TTL, інвалідація через події, розподілений кеш</td></tr>
+        <tr><th>Файли на диску</th><td>Файл завантажено на одну репліку, читають з іншої</td><td>Об'єктне сховище (S3-сумісне)</td></tr>
+        <tr><th><code>@Scheduled</code></th><td>Задача виконується N разів</td><td>Розподілене блокування (ShedLock), окремий Job, черга</td></tr>
+        <tr><th>WebSocket</th><td>З'єднання прив'язане до репліки, повідомлення треба доставити саме туди</td><td>Pub/sub між репліками (Redis, брокер)</td></tr>
+      </tbody>
+    </table></div>
+    <h3>Sticky sessions — чому це антипатерн</h3>
+    <p>Найшвидше «рішення» — прив'язати користувача до репліки на балансувальнику (за cookie або IP). Воно працює, поки нічого не відбувається. Але при перезапуску, деплої чи масштабуванні вниз сесії на зупиненій репліці зникають. Крім того, навантаження розподіляється за користувачами, а не за запитами: кілька «важких» клієнтів перевантажують одну репліку, поки інші простоюють, а нові репліки від HPA не отримують старих користувачів зовсім.</p>
+    <div class="sim" id="sim-sticky">
+      <h3>Симулятор 3. Sticky sessions проти stateless</h3>
+      <p class="how">Один користувач додає товари в кошик; балансувальник розподіляє запити між трьома репліками. Ліворуч — що бачить користувач у відповіді, посередині — пам'ять кожної репліки, праворуч — зовнішнє сховище. У режимі «пам'ять, round-robin» кожна репліка знає лише свою частину кошика. «Sticky» виглядає вилікуваним — доки не натиснете «Зупинити репліку з сесією». «Зовнішнє сховище» переживає будь-яку зупинку.</p>
+      <div class="btnrow">
+        <div class="seg" id="st-mode" role="group" aria-label="Режим">
+          <button type="button" data-m="rr" aria-pressed="true">пам'ять, round-robin</button>
+          <button type="button" data-m="sticky" aria-pressed="false">пам'ять + sticky</button>
+          <button type="button" data-m="store" aria-pressed="false">зовнішнє сховище</button>
+        </div>
+        <button type="button" class="btn primary" id="st-add">Додати товар</button>
+        <button type="button" class="btn" id="st-add5">Додати 5</button>
+        <button type="button" class="btn" id="st-kill">Зупинити репліку з сесією</button>
+        <button type="button" class="btn" id="st-revive">Підняти всі репліки</button>
+        <button type="button" class="btn" id="st-reset">Скинути</button>
+      </div>
+      <div class="lb3">
+        <div class="user"><h4>Користувач бачить</h4><div class="seen" id="st-seen">0 / 0</div><div>товарів у кошику / додано</div></div>
+        <div class="insts" id="st-insts"></div>
+        <div class="store" id="st-store"><h4>PostgreSQL <code>cart.cart_items</code></h4><div class="items"></div></div>
+      </div>
+      <div class="log" id="st-log" aria-live="polite"></div>
+    </div>
+    <h3>Ідемпотентний старт</h3>
+    <p>Коли N реплік стартують одночасно, усі вони запускають Flyway. Це безпечно: Flyway бере блокування в БД, тож міграцію виконає одна репліка, решта дочекається і побачить уже застосовану версію. Небезпечні інші речі, які застосунок робить на старті: заповнення довідників без перевірки «чи вже є», реєстрація в зовнішніх системах, прогрів кешу важкими запитами до БД від усіх реплік одночасно.</p>
+    <p class="behind-hint"><b>Якщо відстаємо:</b> види стану — лише сесія й <code>@Scheduled</code>.</p>
+    <aside class="ask"><h3>Запитання до аудиторії</h3><ol>
+      <li>Сервіс щоночі розсилає листи через <code>@Scheduled</code>. Що побачать користувачі, коли ми запустимо три репліки?</li>
+      <li>Чи можна вважати stateless сервіс, який зберігає кошик у Redis? А який кешує каталог у пам'яті на 10 хвилин?</li>
+    </ol></aside>
+  </div>
+</section>
+
+<!-- ============================== 56–74 S2 ============================== -->
+<section class="block" id="b-s2" data-start="56" data-end="74" data-kind="live" data-short="S2 Кошик у БД">
+  <div class="gutter"><div class="mins">56–74<small>живе кодування</small></div></div>
+  <div class="content">
+    <h2><span class="tag">S2.</span> Stateless-кошик і scale-out</h2>
+    <p>Спочатку ламаємо: прибираємо з Compose фіксовані порти й <code>container_name</code>, запускаємо <code>cart-service</code> у трьох копіях — і кошик у фронтенді «мерехтить». Потім лагодимо: міграція таблиці <code>cart.cart_items</code>, <code>JdbcCartRepository</code> на <code>JdbcClient</code>, видаляємо <code>InMemoryCartRepository</code>. Інтерфейс <code>CartRepository</code> не змінюється — сервісний шар цієї зміни не помічає.</p>
+    <div class="step" id="step-S2"><h3>S2. Stateless і горизонтальне масштабування кошика</h3><p class="step-goal"><b>Мета.</b> Спершу ламаємо: прибираємо з compose.yaml container_name і фіксовані порти, масштабуємо кошик у пам'яті JVM до трьох реплік і бачимо, що позиції зникають залежно від репліки (перші команди кроку). Потім виносимо стан кошика в PostgreSQL: міграція cart_items, JdbcCartRepository, видалення InMemoryCartRepository — і кошик однаковий на будь-якій репліці.</p><h4>Файли</h4><div class="file" data-mode="diff"><div class="file-head"><span class="path">compose.yaml</span><span class="kind">зміни: +3 −6</span><span class="spacer"></span><button type="button" class="toggle">Показати весь файл</button><button type="button" class="copy" data-copy="code-S2-compose-yaml" title="Копіюється весь файл після кроку">Копіювати файл</button></div><pre class="code diff"><code><span class="ln hunk">рядки 22–29</span><span class="ln ctx">    build:</span><span class="ln ctx">      context: .</span><span class="ln ctx">      dockerfile: catalog-service/Dockerfile</span><span class="ln del">    container_name: catalog-service</span><span class="ln add">    # No container_name and no host port: replicas get generated names and share the DNS name "catalog-service".</span><span class="ln add">    # The edge is the only way in.</span><span class="ln ctx">    environment:</span><span class="ln ctx">      DB_HOST: postgres</span><span class="ln ctx">      # Heap = 75% of the container memory limit (default is 25%). The JVM reads the cgroup limit, not the host RAM.</span><span class="ln hunk">рядки 35–40</span><span class="ln ctx">          # Change it without editing the file:  CATALOG_CPUS=0.5 docker compose up -d catalog-service</span><span class="ln ctx">          cpus: ${CATALOG_CPUS:-1.0}</span><span class="ln ctx">          memory: 512M # above the limit the kernel OOM-kills the container</span><span class="ln del">    ports:</span><span class="ln del">      - "8081:8080"</span><span class="ln ctx">    depends_on:</span><span class="ln ctx">      postgres:</span><span class="ln ctx">        condition: service_healthy</span><span class="ln hunk">рядки 58–67</span><span class="ln ctx">    build:</span><span class="ln ctx">      context: .</span><span class="ln ctx">      dockerfile: cart-service/Dockerfile</span><span class="ln del">    container_name: cart-service</span><span class="ln add">    # Same as catalog-service: scalable with  docker compose up -d --scale cart-service=3</span><span class="ln ctx">    environment:</span><span class="ln ctx">      DB_HOST: postgres</span><span class="ln ctx">      CATALOG_BASE_URL: http://catalog-service:8080</span><span class="ln del">    ports:</span><span class="ln del">      - "8082:8080"</span><span class="ln ctx">    depends_on:</span><span class="ln ctx">      postgres:</span><span class="ln ctx">        condition: service_healthy</span></code></pre><pre class="code full"><code id="code-S2-compose-yaml">name: scaleshop
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: scaleshop
+    ports:
+      - "127.0.0.1:${PG_PORT:-5432}:5432"   # PG_PORT=5433 if a local PostgreSQL already uses 5432
+    volumes:
+      - pgdata:/var/lib/postgresql # PostgreSQL 18 images keep data in /var/lib/postgresql/18/docker
+      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d scaleshop"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  catalog-service:
+    image: scaleshop/catalog-service:dev
+    build:
+      context: .
+      dockerfile: catalog-service/Dockerfile
+    # No container_name and no host port: replicas get generated names and share the DNS name "catalog-service".
+    # The edge is the only way in.
+    environment:
+      DB_HOST: postgres
+      # Heap = 75% of the container memory limit (default is 25%). The JVM reads the cgroup limit, not the host RAM.
+      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=75"
+    deploy:
+      resources:
+        limits:
+          # CFS quota in cores: 0.5 = 50 ms of CPU time per 100 ms period. The JVM rounds it up for availableProcessors.
+          # Change it without editing the file:  CATALOG_CPUS=0.5 docker compose up -d catalog-service
+          cpus: ${CATALOG_CPUS:-1.0}
+          memory: 512M # above the limit the kernel OOM-kills the container
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck: &amp;actuator-health
+      # The JRE image has no HTTP client, so the check talks to Actuator over bash's /dev/tcp.
+      test:
+        - CMD
+        - bash
+        - -c
+        - &gt;-
+          exec 3&lt;&gt;/dev/tcp/127.0.0.1/8080 &amp;&amp;
+          printf 'GET /actuator/health HTTP/1.0\r\nHost: localhost\r\n\r\n' &gt;&amp;3 &amp;&amp;
+          grep -q '"status":"UP"' &lt;&amp;3
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 20s
+
+  cart-service:
+    image: scaleshop/cart-service:dev
+    build:
+      context: .
+      dockerfile: cart-service/Dockerfile
+    # Same as catalog-service: scalable with  docker compose up -d --scale cart-service=3
+    environment:
+      DB_HOST: postgres
+      CATALOG_BASE_URL: http://catalog-service:8080
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck: *actuator-health
+
+  frontend:
+    image: scaleshop/frontend:dev
+    build:
+      context: ./frontend
+
+  edge:
+    image: scaleshop/edge:dev
+    build:
+      context: ./edge
+    environment:
+      FRONTEND_HOST: frontend
+      CATALOG_HOST: catalog-service
+      CART_HOST: cart-service
+    ports:
+      - "8080:80"
+    depends_on:
+      frontend:
+        condition: service_started
+      catalog-service:
+        condition: service_healthy
+      cart-service:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+</code></pre></div><div class="file" data-mode="full"><div class="file-head"><span class="path">cart-service/src/main/resources/db/migration/V1__cart_items.sql</span><span class="kind new">новий файл</span><span class="spacer"></span><button type="button" class="copy" data-copy="code-S2-cart-service-src-main-resources-db-migration-v1-cart-items-sql">Копіювати файл</button></div><pre class="code full"><code id="code-S2-cart-service-src-main-resources-db-migration-v1-cart-items-sql">-- Runs in schema "cart" (Flyway default schema of this service).
+-- The cart moves out of the JVM: every replica reads and writes the same rows.
+-- Flyway takes a PostgreSQL advisory lock, so three replicas starting at once apply this file exactly once.
+create table cart_items (
+    cart_id    varchar(36)    not null,             -- UUID generated by the browser
+    product_id bigint         not null,             -- id in catalog-service; no foreign key across service schemas
+    sku        varchar(32)    not null,             -- copied from the catalog when the item is added
+    name       varchar(200)   not null,
+    unit_price numeric(12, 2) not null,             -- the price at the moment of adding, not the current one
+    quantity   integer        not null check (quantity &gt; 0),
+    created_at timestamptz    not null default clock_timestamp(), -- per row, unlike now(): keeps the item order
+    primary key (cart_id, product_id)
+);
+</code></pre></div><div class="file" data-mode="full"><div class="file-head"><span class="path">cart-service/src/main/java/ua/nure/msa/scaling/cart/repository/JdbcCartRepository.java</span><span class="kind new">новий файл</span><span class="spacer"></span><button type="button" class="copy" data-copy="code-S2-cart-service-src-main-java-ua-nure-msa-scaling-cart-repository-jdbccartrepository-java">Копіювати файл</button></div><pre class="code full"><code id="code-S2-cart-service-src-main-java-ua-nure-msa-scaling-cart-repository-jdbccartrepository-java">package ua.nure.msa.scaling.cart.repository;
+
+import java.util.List;
+import java.util.Optional;
+
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
+
+import ua.nure.msa.scaling.cart.model.Cart;
+import ua.nure.msa.scaling.cart.model.CartItem;
+
+/**
+ * Keeps carts in PostgreSQL (table cart.cart_items), so any replica can serve any request:
+ * the service itself holds no state between requests.
+ */
+@Repository
+public class JdbcCartRepository implements CartRepository {
+
+    private final JdbcClient jdbc;
+
+    public JdbcCartRepository(JdbcClient jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    /** One row per item; all rows of one cart make one Cart. No rows = no cart. */
+    @Override
+    public Optional&lt;Cart&gt; findById(String cartId) {
+        List&lt;CartItem&gt; items = jdbc.sql("""
+                        select product_id, sku, name, unit_price, quantity
+                        from cart_items
+                        where cart_id = :cartId
+                        order by created_at""")
+                .param("cartId", cartId)
+                .query((rs, rowNum) -&gt; new CartItem(
+                        rs.getLong("product_id"),
+                        rs.getString("sku"),
+                        rs.getString("name"),
+                        rs.getBigDecimal("unit_price"),
+                        rs.getInt("quantity")))
+                .list();
+        return items.isEmpty() ? Optional.empty() : Optional.of(new Cart(cartId, items));
+    }
+
+    /**
+     * Replaces the whole cart: delete its rows, insert the current items.
+     * Simpler than an upsert, which would also need a separate delete for removed items.
+     * One transaction: other replicas never see a half-written cart.
+     * Two replicas saving the same cart at once would both delete, then both insert
+     * and hit the primary key. A transaction-scoped advisory lock per cart serialises them:
+     * the second save waits, then replaces the cart, so the last one wins.
+     */
+    @Override
+    @Transactional
+    public Cart save(Cart cart) {
+        jdbc.sql("select pg_advisory_xact_lock(hashtext(:cartId))")
+                .param("cartId", cart.cartId())
+                .query()
+                .listOfRows();
+        deleteById(cart.cartId());
+        for (CartItem item : cart.items()) {
+            jdbc.sql("""
+                            insert into cart_items (cart_id, product_id, sku, name, unit_price, quantity)
+                            values (:cartId, :productId, :sku, :name, :unitPrice, :quantity)""")
+                    .param("cartId", cart.cartId())
+                    .param("productId", item.productId())
+                    .param("sku", item.sku())
+                    .param("name", item.name())
+                    .param("unitPrice", item.unitPrice())
+                    .param("quantity", item.quantity())
+                    .update();
+        }
+        return cart;
+    }
+
+    @Override
+    public void deleteById(String cartId) {
+        jdbc.sql("delete from cart_items where cart_id = :cartId")
+                .param("cartId", cartId)
+                .update();
+    }
+}
+</code></pre></div><div class="file" data-mode="del"><div class="file-head"><span class="path">cart-service/src/main/java/ua/nure/msa/scaling/cart/repository/InMemoryCartRepository.java</span><span class="kind del">видалити файл</span></div><div class="cmds" style="margin:0.6rem 0.8rem"><div class="cmd"><pre><code>rm cart-service/src/main/java/ua/nure/msa/scaling/cart/repository/InMemoryCartRepository.java</code></pre><button type="button" class="copy">Копіювати</button></div></div></div><h4>Команди</h4><div class="cmds"><div class="cmd"><pre><code># 1) спершу ламаємо: у compose.yaml прибрати container_name і ports у catalog-service та cart-service (Java ще не чіпаємо)</code></pre><button type="button" class="copy">Копіювати</button></div><div class="cmd"><pre><code>docker compose up -d --wait --scale cart-service=3</code></pre><button type="button" class="copy">Копіювати</button></div><div class="cmd"><pre><code>docker compose restart edge   # edge отримує IP усіх трьох реплік</code></pre><button type="button" class="copy">Копіювати</button></div><div class="cmd"><pre><code>for i in $(seq 6); do curl -s -o /dev/null -D - http://localhost:8080/api/cart/instance | grep -i '^x-served-by'; done</code></pre><button type="button" class="copy">Копіювати</button></div><div class="cmd"><pre><code># UI http://localhost:8080: додати 3–4 товари й оновити кошик — позиції зникають і з'являються залежно від репліки</code></pre><button type="button" class="copy">Копіювати</button></div><div class="cmd"><pre><code># 2) міграція V1__cart_items.sql, JdbcCartRepository, видалити InMemoryCartRepository</code></pre><button type="button" class="copy">Копіювати</button></div><div class="cmd"><pre><code>docker compose up -d --build --wait --scale cart-service=3</code></pre><button type="button" class="copy">Копіювати</button></div><div class="cmd"><pre><code>docker compose restart edge</code></pre><button type="button" class="copy">Копіювати</button></div><div class="cmd"><pre><code>docker compose exec postgres psql -U postgres -d scaleshop -c 'select cart_id, product_id, quantity from cart.cart_items'</code></pre><button type="button" class="copy">Копіювати</button></div></div><div class="expect"><h4>Що мають побачити студенти</h4><p>До зміни коду: X-Served-By показує три різні cart-service@…, а вміст кошика залежить від того, яка репліка відповіла. Після: кошик однаковий за будь-якої репліки, рядки видно в cart.cart_items; Flyway застосовує міграцію один раз, хоч репліки стартують одночасно.</p></div><p class="behind-hint"><b>Якщо відстаємо:</b> Вставити міграцію і JdbcCartRepository зі сторінки готовими; збірку запустити під час пояснення про види стану.</p></div>
+  </div>
+</section>
+
+<!-- ============================== 74–85 ============================== -->
+<section class="block" id="b-lb" data-start="74" data-end="85" data-kind="theory" data-short="Балансування">
+  <div class="gutter"><div class="mins">74–85<small>теорія, симулятор алгоритмів</small></div></div>
+  <div class="content">
+    <h2>Балансування навантаження</h2>
+    <div class="def"><dfn>Балансувальник</dfn> вирішує дві задачі: хто зараз у пулі (health checking, service discovery) і кому з пулу віддати цей запит (алгоритм). Помилка в першій дає 502, помилка в другій — перевантажену репліку при вільних сусідах.</div>
+    <h3>L4 проти L7</h3>
+    <div class="table-wrap"><table class="cmp">
+      <thead><tr><th></th><th>L4 (транспортний)</th><th>L7 (прикладний)</th></tr></thead>
+      <tbody>
+        <tr><th>Бачить</th><td>IP, порт, TCP/UDP-з'єднання</td><td>HTTP: шлях, заголовки, cookie, метод</td></tr>
+        <tr><th>Одиниця балансування</th><td>З'єднання</td><td>Запит</td></tr>
+        <tr><th>Уміє</th><td>Дуже швидко, мало стану</td><td>Маршрутизація за шляхом, retry, таймаути, TLS-термінація</td></tr>
+        <tr><th>Приклади</th><td>kube-proxy, хмарні NLB, Maglev</td><td>nginx, Envoy, HAProxy у режимі http</td></tr>
+      </tbody>
+    </table></div>
+    <h3>Алгоритми</h3>
+    <div class="table-wrap"><table class="cmp">
+      <thead><tr><th>Алгоритм</th><th>Як обирає</th><th>Слабке місце</th></tr></thead>
+      <tbody>
+        <tr><th>Round-robin</th><td>По черзі</td><td>Не помічає повільну репліку: та отримує ту саму частку і накопичує чергу</td></tr>
+        <tr><th>Weighted RR</th><td>По черзі з вагами</td><td>Ваги статичні, налаштовуються вручну</td></tr>
+        <tr><th>Least connections</th><td>Бекенд із найменшою кількістю активних запитів</td><td>Потребує глобального знання; кілька балансувальників одночасно «кидаються» на той самий бекенд</td></tr>
+        <tr><th>Power of two choices (P2C)</th><td>Взяти два випадкові бекенди, обрати менш завантажений</td><td>Майже нічого: дає майже всю користь least-conn без «стада» (так працює least_request в Envoy)</td></tr>
+        <tr><th>Consistent hashing</th><td>Хеш ключа на кільці; ключ завжди йде на той самий бекенд</td><td>Нерівномірність без віртуальних вузлів, гарячі ключі</td></tr>
+      </tbody>
+    </table></div>
+    <p>Consistent hashing потрібен, коли бекенд має локальні дані за ключем: шард кешу, сесія WebSocket. При додаванні бекенда переїжджає лише ≈1/N ключів, а не всі, як при <code>hash mod N</code>. Google <b>Maglev</b> замінює кільце таблицею пошуку фіксованого розміру: рівномірніший розподіл і мінімальні переміщення при зміні пулу.</p>
+    <div class="sim" id="sim-lb">
+      <h3>Симулятор 4. Алгоритми балансування</h3>
+      <p class="how">Чотири бекенди по 2 робочі потоки, середній час обробки 20 мс (експоненційний розподіл), тобто ≈100 RPS на бекенд. Бекенд B3 повільніший у вибрану кількість разів. Стовпчики — запити в обробці (сині) і в черзі (помаранчеві). Порівняйте p95 за останні 5 секунд: round-robin і хешування рівномірно «годують» повільний бекенд, і його черга росте без меж; least-connections і P2C обходять його самі. «Вивести B3 з пулу» показує, що відбувається при відмові бекенда.</p>
+      <div class="btnrow">
+        <div class="seg" id="lb-alg" role="group" aria-label="Алгоритм">
+          <button type="button" data-a="rr" aria-pressed="true">round-robin</button>
+          <button type="button" data-a="lc" aria-pressed="false">least-conn</button>
+          <button type="button" data-a="p2c" aria-pressed="false">P2C</button>
+          <button type="button" data-a="hash" aria-pressed="false">consistent hash</button>
+        </div>
+        <button type="button" class="btn primary" id="lb-run">Пауза</button>
+        <button type="button" class="btn" id="lb-out">Вивести B3 з пулу</button>
+        <button type="button" class="btn" id="lb-reset">Скинути статистику</button>
+      </div>
+      <div class="controls">
+        <label><span class="lbl">навантаження, RPS <output id="lb-rps-o"></output></span><input type="range" id="lb-rps" min="40" max="380" step="10" value="220"></label>
+        <label><span class="lbl">B3 повільніший у <output id="lb-slow-o"></output></span><input type="range" id="lb-slow" min="1" max="10" step="0.5" value="5"></label>
+        <label><span class="lbl">прискорення часу <output id="lb-speed-o"></output></span><input type="range" id="lb-speed" min="0.25" max="2" step="0.25" value="0.5"></label>
+      </div>
+      <div class="backends" id="lb-be"></div>
+      <div class="readout" id="lb-rd"></div>
+    </div>
+    <h3>Health checks, outlier detection, retry і draining</h3>
+    <p><b>Активні</b> перевірки — балансувальник сам періодично опитує <code>/health</code>. <b>Пасивні</b> — він рахує помилки реальних запитів і тимчасово виключає бекенд (у nginx OSS — <code>max_fails</code> і <code>fail_timeout</code>; активні перевірки там лише в NGINX Plus). <b>Outlier detection</b> в Envoy — розвиток пасивних перевірок: бекенд виключають за серією 5xx або за аномальною затримкою відносно сусідів.</p>
+    <p><b>Retry budget</b> обмежує повтори часткою від основного трафіку (наприклад, не більше 20 %). Без нього при деградації кожен клієнт повторює запит тричі, навантаження зростає вчетверо, і частковий збій стає повним. Повтори роблять лише для ідемпотентних запитів і з експоненційною затримкою з jitter.</p>
+    <p><b>Draining</b> — коректне виведення бекенда: спочатку перестати надсилати нові запити, потім дочекатися поточних, лише тоді зупинити процес. У Kubernetes це зв'язка readiness → <code>preStop</code> → graceful shutdown, яку ми зробимо в S4.</p>
+    <p class="behind-hint"><b>Якщо відстаємо:</b> consistent hashing і Maglev — одним реченням.</p>
+    <aside class="ask"><h3>Запитання до аудиторії</h3><ol>
+      <li>Чому round-robin погано працює, коли одна репліка почала збирати сміття по 200 мс, а least-connections — добре?</li>
+      <li>Для яких запитів scaleshop retry на іншу репліку безпечний, а для яких ні?</li>
+    </ol></aside>
+  </div>
+</section>
+
+<!-- ============================== 85–95 break ============================== -->
+<section class="block" id="b-break" data-start="85" data-end="95" data-kind="break" data-short="Перерва">
+  <div class="gutter"><div class="mins">85–95<small>перерва</small></div></div>
+  <div class="content">
+    <h2>Перерва</h2>
+    <p>Друга половина — Kubernetes. Поки перерва, лектор перевіряє кластер kind.</p>
+    <div class="cmds">
+      <div class="cmd"><pre><code>scripts/kind-up.sh</code></pre><button type="button" class="copy">Копіювати</button></div>
+      <div class="cmd"><pre><code>kubectl get nodes</code></pre><button type="button" class="copy">Копіювати</button></div>
+    </div>
+    <p class="behind-hint"><b>Під час перерви:</b> <code>scripts/kind-up.sh</code>, якщо кластер не піднятий; усі вузли мають бути Ready.</p>
+  </div>
+</section>
+
+<!-- ============================== 95–110 S3 ============================== -->
+<section class="block" id="b-s3" data-start="95" data-end="110" data-kind="live" data-short="S3 nginx">
+  <div class="gutter"><div class="mins">95–110<small>живе кодування</small></div></div>
+  <div class="content">
+    <h2><span class="tag">S3.</span> nginx як L7-балансувальник</h2>
+    <p>Перетворюємо простий reverse proxy на балансувальник: <code>upstream</code> зі спільною зоною пам'яті (<code>zone</code>), динамічним розв'язанням імен (<code>resolve</code> і <code>resolver</code> — у nginx OSS з версії 1.27.3, раніше лише в Plus), алгоритмом <code>least_conn</code>, пасивними перевірками <code>max_fails</code>/<code>fail_timeout</code>, пулом <code>keepalive</code> до бекендів і <code>proxy_next_upstream</code> для безпечного повтору. Після цього <code>docker compose up --scale</code> змінює пул без перезавантаження nginx.</p>
+    <div class="step" id="step-S3"><h3>S3. nginx як L7-балансувальник</h3><p class="step-goal"><b>Мета.</b> Перетворити edge на балансувальник: пул upstream у спільній пам'яті, динамічне оновлення адрес через DNS (resolve) без перезапуску, least_conn, пасивні перевірки здоров'я, keepalive і повтор запиту на іншу репліку.</p><h4>Файли</h4><div class="file" data-mode="diff"><div class="file-head"><span class="path">edge/templates/default.conf.template</span><span class="kind">зміни: +39 −5</span><span class="spacer"></span><button type="button" class="toggle">Показати весь файл</button><button type="button" class="copy" data-copy="code-S3-edge-templates-default-conf-template" title="Копіюється весь файл після кроку">Копіювати файл</button></div><pre class="code diff"><code><span class="ln hunk">рядки 1–25</span><span class="ln del"># Edge: the single entry point of ScaleShop. A plain reverse proxy.</span><span class="ln del"># ${FRONTEND_HOST}, ${CATALOG_HOST} and ${CART_HOST} are substituted from the environment on container start.</span><span class="ln del"># nginx looks every host name up in DNS once, while it loads this file, and keeps the addresses it got.</span><span class="ln add"># Edge: the single entry point of ScaleShop and an L7 load balancer.</span><span class="ln add"># ${FRONTEND_HOST}, ${CATALOG_HOST}, ${CART_HOST} and ${DNS_RESOLVER} are substituted from the environment on container start.</span><span class="ln add"></span><span class="ln add"># DNS server for the "resolve" servers below; nginx re-asks it every 5 s instead of only at start.</span><span class="ln add"># Docker: 127.0.0.11 (embedded DNS); Kubernetes: kube-dns. Allowed here (http) or inside an upstream block (nginx &gt;= 1.27.3).</span><span class="ln add">resolver ${DNS_RESOLVER} valid=5s ipv6=off;</span><span class="ln add"></span><span class="ln add">upstream catalog {</span><span class="ln add">    zone catalog 64k;   # shared memory: the server list, failure counters and resolved addresses are shared by all workers</span><span class="ln add">    least_conn;         # quote requests differ a lot in CPU time: pick the replica with the fewest active requests</span><span class="ln add">    # "resolve": every address the name resolves to becomes a server; replicas appear and disappear without a reload.</span><span class="ln add">    # Passive health check: 2 failures within 10 s -&gt; the address is skipped for 10 s.</span><span class="ln add">    server ${CATALOG_HOST}:8080 resolve max_fails=2 fail_timeout=10s;</span><span class="ln add">    keepalive 16;       # idle connections to the backends kept per worker: no TCP handshake on every request</span><span class="ln add">}</span><span class="ln add"></span><span class="ln add">upstream cart {</span><span class="ln add">    zone cart 64k;</span><span class="ln add">    # No balancing directive = round-robin: cart requests are short and alike, so taking turns is enough.</span><span class="ln add">    server ${CART_HOST}:8080 resolve max_fails=2 fail_timeout=10s;</span><span class="ln add">    keepalive 16;</span><span class="ln add">}</span><span class="ln ctx"></span><span class="ln ctx">server {</span><span class="ln ctx">    listen 80;</span><span class="ln hunk">рядки 30–56</span><span class="ln ctx">    proxy_set_header X-Forwarded-Proto $scheme;</span><span class="ln ctx">    proxy_set_header X-Forwarded-Host  $host;</span><span class="ln ctx"></span><span class="ln add">    # keepalive needs HTTP/1.1 and an empty Connection header (defaults since nginx 1.29.7; explicit for older versions).</span><span class="ln add">    # Kept on the server level: a proxy_set_header in a location would drop all the inherited ones above.</span><span class="ln add">    proxy_http_version 1.1;</span><span class="ln add">    proxy_set_header Connection "";</span><span class="ln add"></span><span class="ln add">    # A replica that refused, timed out or answered 502/503 -&gt; the same request goes to the next one, at most 3 tries.</span><span class="ln add">    # Only idempotent methods are retried: a POST that may have reached the backend is never sent twice</span><span class="ln add">    # (that would need "non_idempotent" in the list).</span><span class="ln add">    proxy_next_upstream error timeout http_502 http_503;</span><span class="ln add">    proxy_next_upstream_tries 3;</span><span class="ln add">    proxy_connect_timeout 2s;</span><span class="ln add"></span><span class="ln add">    # Which replica answered, as seen by the balancer (ip:port), next to X-Served-By from the service.</span><span class="ln add">    add_header X-Upstream $upstream_addr always;</span><span class="ln add"></span><span class="ln ctx">    location /api/catalog/ {</span><span class="ln del">        proxy_pass http://${CATALOG_HOST}:8080;</span><span class="ln add">        proxy_pass http://catalog;</span><span class="ln ctx">    }</span><span class="ln ctx"></span><span class="ln ctx">    location /api/cart/ {</span><span class="ln del">        proxy_pass http://${CART_HOST}:8080;</span><span class="ln add">        proxy_pass http://cart;</span><span class="ln ctx">    }</span><span class="ln ctx"></span><span class="ln ctx">    location / {</span></code></pre><pre class="code full"><code id="code-S3-edge-templates-default-conf-template"># Edge: the single entry point of ScaleShop and an L7 load balancer.
+# ${FRONTEND_HOST}, ${CATALOG_HOST}, ${CART_HOST} and ${DNS_RESOLVER} are substituted from the environment on container start.
+
+# DNS server for the "resolve" servers below; nginx re-asks it every 5 s instead of only at start.
+# Docker: 127.0.0.11 (embedded DNS); Kubernetes: kube-dns. Allowed here (http) or inside an upstream block (nginx &gt;= 1.27.3).
+resolver ${DNS_RESOLVER} valid=5s ipv6=off;
+
+upstream catalog {
+    zone catalog 64k;   # shared memory: the server list, failure counters and resolved addresses are shared by all workers
+    least_conn;         # quote requests differ a lot in CPU time: pick the replica with the fewest active requests
+    # "resolve": every address the name resolves to becomes a server; replicas appear and disappear without a reload.
+    # Passive health check: 2 failures within 10 s -&gt; the address is skipped for 10 s.
+    server ${CATALOG_HOST}:8080 resolve max_fails=2 fail_timeout=10s;
+    keepalive 16;       # idle connections to the backends kept per worker: no TCP handshake on every request
+}
+
+upstream cart {
+    zone cart 64k;
+    # No balancing directive = round-robin: cart requests are short and alike, so taking turns is enough.
+    server ${CART_HOST}:8080 resolve max_fails=2 fail_timeout=10s;
+    keepalive 16;
+}
+
+server {
+    listen 80;
+
+    proxy_set_header Host              $host;
+    proxy_set_header X-Real-IP         $remote_addr;
+    proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-Host  $host;
+
+    # keepalive needs HTTP/1.1 and an empty Connection header (defaults since nginx 1.29.7; explicit for older versions).
+    # Kept on the server level: a proxy_set_header in a location would drop all the inherited ones above.
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+
+    # A replica that refused, timed out or answered 502/503 -&gt; the same request goes to the next one, at most 3 tries.
+    # Only idempotent methods are retried: a POST that may have reached the backend is never sent twice
+    # (that would need "non_idempotent" in the list).
+    proxy_next_upstream error timeout http_502 http_503;
+    proxy_next_upstream_tries 3;
+    proxy_connect_timeout 2s;
+
+    # Which replica answered, as seen by the balancer (ip:port), next to X-Served-By from the service.
+    add_header X-Upstream $upstream_addr always;
+
+    location /api/catalog/ {
+        proxy_pass http://catalog;
+    }
+
+    location /api/cart/ {
+        proxy_pass http://cart;
+    }
+
+    location / {
+        proxy_pass http://${FRONTEND_HOST}:80;
+    }
+}
+</code></pre></div><div class="file" data-mode="diff"><div class="file-head"><span class="path">compose.yaml</span><span class="kind">зміни: +1 −0</span><span class="spacer"></span><button type="button" class="toggle">Показати весь файл</button><button type="button" class="copy" data-copy="code-S3-compose-yaml" title="Копіюється весь файл після кроку">Копіювати файл</button></div><pre class="code diff"><code><span class="ln hunk">рядки 80–86</span><span class="ln ctx">      FRONTEND_HOST: frontend</span><span class="ln ctx">      CATALOG_HOST: catalog-service</span><span class="ln ctx">      CART_HOST: cart-service</span><span class="ln add">      DNS_RESOLVER: 127.0.0.11 # Docker's embedded DNS: answers with the IPs of all replicas of a service</span><span class="ln ctx">    ports:</span><span class="ln ctx">      - "8080:80"</span><span class="ln ctx">    depends_on:</span></code></pre><pre class="code full"><code id="code-S3-compose-yaml">name: scaleshop
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: scaleshop
+    ports:
+      - "127.0.0.1:${PG_PORT:-5432}:5432"   # PG_PORT=5433 if a local PostgreSQL already uses 5432
+    volumes:
+      - pgdata:/var/lib/postgresql # PostgreSQL 18 images keep data in /var/lib/postgresql/18/docker
+      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d scaleshop"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  catalog-service:
+    image: scaleshop/catalog-service:dev
+    build:
+      context: .
+      dockerfile: catalog-service/Dockerfile
+    # No container_name and no host port: replicas get generated names and share the DNS name "catalog-service".
+    # The edge is the only way in.
+    environment:
+      DB_HOST: postgres
+      # Heap = 75% of the container memory limit (default is 25%). The JVM reads the cgroup limit, not the host RAM.
+      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=75"
+    deploy:
+      resources:
+        limits:
+          # CFS quota in cores: 0.5 = 50 ms of CPU time per 100 ms period. The JVM rounds it up for availableProcessors.
+          # Change it without editing the file:  CATALOG_CPUS=0.5 docker compose up -d catalog-service
+          cpus: ${CATALOG_CPUS:-1.0}
+          memory: 512M # above the limit the kernel OOM-kills the container
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck: &amp;actuator-health
+      # The JRE image has no HTTP client, so the check talks to Actuator over bash's /dev/tcp.
+      test:
+        - CMD
+        - bash
+        - -c
+        - &gt;-
+          exec 3&lt;&gt;/dev/tcp/127.0.0.1/8080 &amp;&amp;
+          printf 'GET /actuator/health HTTP/1.0\r\nHost: localhost\r\n\r\n' &gt;&amp;3 &amp;&amp;
+          grep -q '"status":"UP"' &lt;&amp;3
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 20s
+
+  cart-service:
+    image: scaleshop/cart-service:dev
+    build:
+      context: .
+      dockerfile: cart-service/Dockerfile
+    # Same as catalog-service: scalable with  docker compose up -d --scale cart-service=3
+    environment:
+      DB_HOST: postgres
+      CATALOG_BASE_URL: http://catalog-service:8080
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck: *actuator-health
+
+  frontend:
+    image: scaleshop/frontend:dev
+    build:
+      context: ./frontend
+
+  edge:
+    image: scaleshop/edge:dev
+    build:
+      context: ./edge
+    environment:
+      FRONTEND_HOST: frontend
+      CATALOG_HOST: catalog-service
+      CART_HOST: cart-service
+      DNS_RESOLVER: 127.0.0.11 # Docker's embedded DNS: answers with the IPs of all replicas of a service
+    ports:
+      - "8080:80"
+    depends_on:
+      frontend:
+        condition: service_started
+      catalog-service:
+        condition: service_healthy
+      cart-service:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+</code></pre></div><div class="file" data-mode="diff"><div class="file-head"><span class="path">k8s/base/edge.yaml</span><span class="kind">зміни: +2 −0</span><span class="spacer"></span><button type="button" class="toggle">Показати весь файл</button><button type="button" class="copy" data-copy="code-S3-k8s-base-edge-yaml" title="Копіюється весь файл після кроку">Копіювати файл</button></div><pre class="code diff"><code><span class="ln hunk">рядки 26–33</span><span class="ln ctx">              value: catalog-service.scaleshop.svc.cluster.local</span><span class="ln ctx">            - name: CART_HOST</span><span class="ln ctx">              value: cart-service.scaleshop.svc.cluster.local</span><span class="ln add">            - name: DNS_RESOLVER # the cluster DNS; nginx needs full names (it does not use search domains)</span><span class="ln add">              value: kube-dns.kube-system.svc.cluster.local</span><span class="ln ctx">          ports:</span><span class="ln ctx">            - containerPort: 80</span><span class="ln ctx">---</span></code></pre><pre class="code full"><code id="code-S3-k8s-base-edge-yaml">apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: edge
+  namespace: scaleshop
+  labels:
+    app: edge
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: edge
+  template:
+    metadata:
+      labels:
+        app: edge
+    spec:
+      containers:
+        - name: edge
+          image: scaleshop/edge:dev
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: FRONTEND_HOST
+              value: frontend.scaleshop.svc.cluster.local
+            - name: CATALOG_HOST
+              value: catalog-service.scaleshop.svc.cluster.local
+            - name: CART_HOST
+              value: cart-service.scaleshop.svc.cluster.local
+            - name: DNS_RESOLVER # the cluster DNS; nginx needs full names (it does not use search domains)
+              value: kube-dns.kube-system.svc.cluster.local
+          ports:
+            - containerPort: 80
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: edge
+  namespace: scaleshop
+spec:
+  type: NodePort
+  selector:
+    app: edge
+  ports:
+    - port: 80
+      targetPort: 80
+      nodePort: 30080
+</code></pre></div><h4>Команди</h4><div class="cmds"><div class="cmd"><pre><code>docker compose up -d --build edge</code></pre><button type="button" class="copy">Копіювати</button></div><div class="cmd"><pre><code>docker compose up -d --wait --scale catalog-service=3 --scale cart-service=3   # edge НЕ перезапускаємо</code></pre><button type="button" class="copy">Копіювати</button></div><div class="cmd"><pre><code>for i in $(seq 12); do curl -s -o /dev/null -D - http://localhost:8080/api/catalog/instance | grep -i -E '^x-(served-by|upstream)'; done</code></pre><button type="button" class="copy">Копіювати</button></div><div class="cmd"><pre><code># UI → «Розподіл запитів»: за ~5 с три екземпляри catalog-service</code></pre><button type="button" class="copy">Копіювати</button></div><div class="cmd"><pre><code>docker kill $(docker compose ps -q catalog-service | head -n 1)</code></pre><button type="button" class="copy">Копіювати</button></div><div class="cmd"><pre><code>for i in $(seq 20); do curl -s -o /dev/null -w '%{http_code} ' http://localhost:8080/api/catalog/products; done; echo</code></pre><button type="button" class="copy">Копіювати</button></div><div class="cmd"><pre><code>docker compose up -d --wait --scale catalog-service=3 --scale cart-service=3   # повернути репліку</code></pre><button type="button" class="copy">Копіювати</button></div></div><div class="expect"><h4>Що мають побачити студенти</h4><p>Після масштабування гістограма показує три репліки catalog-service протягом ~5 с без перезапуску edge (resolver valid=5s). Після docker kill усі GET повертають 200: помилку з'єднання nginx повторює на іншій репліці, а max_fails/fail_timeout виключають мертву адресу.</p></div><p class="behind-hint"><b>Якщо відстаємо:</b> Набрати лише resolver, zone, resolve і least_conn; keepalive, proxy_next_upstream і X-Upstream вставити зі сторінки готовими.</p></div>
+  </div>
+</section>
+
+<!-- ============================== 110–120 ============================== -->
+<section class="block" id="b-k8slb" data-start="110" data-end="120" data-kind="theory" data-short="Балансування в K8s">
+  <div class="gutter"><div class="mins">110–120<small>теорія</small></div></div>
+  <div class="content">
+    <h2>Балансування в Kubernetes</h2>
+    <p><b>Service</b> дає стабільне ім'я і віртуальну IP-адресу (ClusterIP) для мінливого набору подів, вибраних за мітками. Хто саме зараз у наборі, записано в об'єктах <b>EndpointSlice</b>: контролер оновлює їх, коли поди з'являються, зникають або змінюють готовність.</p>
+    <p><b>kube-proxy</b> на кожному вузлі перетворює Service і EndpointSlice на правила ядра в одному з режимів: <code>iptables</code>, <code>IPVS</code> або <code>nftables</code>. Це балансування L4: розподіляються з'єднання, а не HTTP-запити, і в режимі iptables бекенд обирається випадково.</p>
+    <div class="def"><dfn>Readiness — це членство в пулі.</dfn> Под, у якого readiness-проба не проходить, лишається запущеним, але зникає з готових адрес EndpointSlice, і Service перестає надсилати йому трафік. Liveness робить інше: перезапускає контейнер. Сплутати їх — класична причина каскадних перезапусків під навантаженням.</div>
+    <div class="table-wrap"><table class="cmp">
+      <thead><tr><th>Механізм</th><th>Хто балансує</th><th>Коли потрібен</th></tr></thead>
+      <tbody>
+        <tr><th>ClusterIP Service</th><td>kube-proxy, L4</td><td>За замовчуванням для HTTP/1.1 між сервісами</td></tr>
+        <tr><th>Headless Service (<code>clusterIP: None</code>)</th><td>Клієнт: DNS повертає IP усіх подів</td><td>Клієнтське балансування, StatefulSet, gRPC</td></tr>
+        <tr><th>Клієнтське балансування</th><td>Бібліотека в застосунку (gRPC, Spring Cloud LoadBalancer)</td><td>Довгі з'єднання, потрібен L7-алгоритм без проксі</td></tr>
+        <tr><th>Service mesh</th><td>Sidecar або вузловий проксі (Envoy)</td><td>L7-балансування, mTLS, retry і outlier detection для всіх сервісів однаково</td></tr>
+      </tbody>
+    </table></div>
+    <h3>Пастка довгих з'єднань</h3>
+    <p>HTTP/2 і gRPC мультиплексують усі запити в одне довге TCP-з'єднання. kube-proxy балансує з'єднання, тож усі запити клієнта йдуть в один под, а нові поди від HPA не отримують нічого. Лікується клієнтським балансуванням через headless Service, L7-проксі або періодичним закриттям з'єднань (max connection age на сервері).</p>
+    <p class="behind-hint"><b>Якщо відстаємо:</b> mesh і gRPC — одним реченням.</p>
+    <aside class="ask"><h3>Запитання до аудиторії</h3><ol>
+      <li>Под проходить liveness, але не readiness. Що з ним відбувається і чи отримує він трафік?</li>
+      <li>Ми додали дві репліки gRPC-сервісу, а навантаження на першу не зменшилось. Чому?</li>
+    </ol></aside>
+  </div>
+</section>
+
+<!-- ============================== 120–132 S4 ============================== -->
+<section class="block" id="b-s4" data-start="120" data-end="132" data-kind="live" data-short="S4 Kubernetes">
+  <div class="gutter"><div class="mins">120–132<small>живе кодування</small></div></div>
+  <div class="content">
+    <h2><span class="tag">S4.</span> Kubernetes: ресурси, проби, ручний scale</h2>
+    <p>Додаємо в маніфести <code>resources</code> (requests і limits), три проби (<code>startupProbe</code>, <code>readinessProbe</code>, <code>livenessProbe</code>) на health-групи Actuator, <code>preStop</code> для draining і масштабуємо вручну через <code>kubectl scale</code>. Через NodePort бачимо три різні значення <code>X-Served-By</code>.</p>
+    <div class="step" id="step-S4"><h3>S4. Kubernetes: ресурси, проби, ручне масштабування</h3><p class="step-goal"><b>Мета.</b> Описати для подів requests/limits, startup/readiness/liveness-проби на ендпоінтах Actuator, коректне завершення (preStop + graceful shutdown) і масштабувати Deployment вручну; edge балансує поди напряму через headless Service.</p><h4>Файли</h4><div class="file" data-mode="diff"><div class="file-head"><span class="path">k8s/base/catalog-service.yaml</span><span class="kind">зміни: +42 −0</span><span class="spacer"></span><button type="button" class="toggle">Показати весь файл</button><button type="button" class="copy" data-copy="code-S4-k8s-base-catalog-service-yaml" title="Копіюється весь файл після кроку">Копіювати файл</button></div><pre class="code diff"><code><span class="ln hunk">рядки 15–22</span><span class="ln ctx">      labels:</span><span class="ln ctx">        app: catalog-service</span><span class="ln ctx">    spec:</span><span class="ln add">      # preStop sleep (5 s) -&gt; SIGTERM -&gt; Spring graceful shutdown (up to 20 s) must fit into this, otherwise SIGKILL.</span><span class="ln add">      terminationGracePeriodSeconds: 30</span><span class="ln ctx">      containers:</span><span class="ln ctx">        - name: catalog-service</span><span class="ln ctx">          image: scaleshop/catalog-service:dev</span><span class="ln hunk">рядки 24–71</span><span class="ln ctx">          env:</span><span class="ln ctx">            - name: DB_HOST</span><span class="ln ctx">              value: postgres.scaleshop.svc.cluster.local</span><span class="ln add">            - name: JAVA_TOOL_OPTIONS # heap = 75% of limits.memory</span><span class="ln add">              value: "-XX:MaxRAMPercentage=75"</span><span class="ln ctx">          ports:</span><span class="ln ctx">            - containerPort: 8080</span><span class="ln add">          resources:</span><span class="ln add">            requests: # what the scheduler reserves on a node; the base for HPA utilization</span><span class="ln add">              cpu: 250m</span><span class="ln add">              memory: 512Mi</span><span class="ln add">            limits:</span><span class="ln add">              memory: 512Mi # = request: memory cannot be throttled, only OOM-killed</span><span class="ln add">              # A CPU limit throttles the pod even when the node has idle cores (CFS quota).</span><span class="ln add">              # Many teams set no CPU limit at all; here it keeps one hot pod from starving the kind nodes.</span><span class="ln add">              cpu: "1"</span><span class="ln add">          # Is the JVM up yet? Until it succeeds, liveness and readiness are not run: a slow start is not a "hang".</span><span class="ln add">          startupProbe:</span><span class="ln add">            httpGet:</span><span class="ln add">              path: /actuator/health/liveness</span><span class="ln add">              port: 8080</span><span class="ln add">            periodSeconds: 2</span><span class="ln add">            failureThreshold: 60 # up to 120 s to start</span><span class="ln add">          # May I get traffic? Failing -&gt; the pod leaves the Service endpoints, nothing is restarted.</span><span class="ln add">          readinessProbe:</span><span class="ln add">            httpGet:</span><span class="ln add">              path: /actuator/health/readiness</span><span class="ln add">              port: 8080</span><span class="ln add">            periodSeconds: 5</span><span class="ln add">            timeoutSeconds: 2</span><span class="ln add">            failureThreshold: 2</span><span class="ln add">          # Is the process stuck? Failing -&gt; the container is restarted. Generous: a busy pod is not a dead pod.</span><span class="ln add">          livenessProbe:</span><span class="ln add">            httpGet:</span><span class="ln add">              path: /actuator/health/liveness</span><span class="ln add">              port: 8080</span><span class="ln add">            periodSeconds: 10</span><span class="ln add">            timeoutSeconds: 2</span><span class="ln add">            failureThreshold: 3</span><span class="ln add">          lifecycle:</span><span class="ln add">            # Removing a pod from endpoints, kube-proxy and the edge's DNS cache takes a few seconds.</span><span class="ln add">            # Keep serving during that time, then let Spring stop. Done by the kubelet: no "sleep" binary needed in the image.</span><span class="ln add">            preStop:</span><span class="ln add">              sleep:</span><span class="ln add">                seconds: 5</span><span class="ln ctx">---</span><span class="ln ctx">apiVersion: v1</span><span class="ln ctx">kind: Service</span></code></pre><pre class="code full"><code id="code-S4-k8s-base-catalog-service-yaml">apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: catalog-service
+  namespace: scaleshop
+  labels:
+    app: catalog-service
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: catalog-service
+  template:
+    metadata:
+      labels:
+        app: catalog-service
+    spec:
+      # preStop sleep (5 s) -&gt; SIGTERM -&gt; Spring graceful shutdown (up to 20 s) must fit into this, otherwise SIGKILL.
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: catalog-service
+          image: scaleshop/catalog-service:dev
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: DB_HOST
+              value: postgres.scaleshop.svc.cluster.local
+            - name: JAVA_TOOL_OPTIONS # heap = 75% of limits.memory
+              value: "-XX:MaxRAMPercentage=75"
+          ports:
+            - containerPort: 8080
+          resources:
+            requests: # what the scheduler reserves on a node; the base for HPA utilization
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              memory: 512Mi # = request: memory cannot be throttled, only OOM-killed
+              # A CPU limit throttles the pod even when the node has idle cores (CFS quota).
+              # Many teams set no CPU limit at all; here it keeps one hot pod from starving the kind nodes.
+              cpu: "1"
+          # Is the JVM up yet? Until it succeeds, liveness and readiness are not run: a slow start is not a "hang".
+          startupProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: 8080
+            periodSeconds: 2
+            failureThreshold: 60 # up to 120 s to start
+          # May I get traffic? Failing -&gt; the pod leaves the Service endpoints, nothing is restarted.
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: 8080
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 2
+          # Is the process stuck? Failing -&gt; the container is restarted. Generous: a busy pod is not a dead pod.
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: 8080
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 3
+          lifecycle:
+            # Removing a pod from endpoints, kube-proxy and the edge's DNS cache takes a few seconds.
+            # Keep serving during that time, then let Spring stop. Done by the kubelet: no "sleep" binary needed in the image.
+            preStop:
+              sleep:
+                seconds: 5
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: catalog-service
+  namespace: scaleshop
+spec:
+  selector:
+    app: catalog-service
+  ports:
+    - port: 8080
+      targetPort: 8080
+</code></pre></div><div class="file" data-mode="diff"><div class="file-head"><span class="path">k8s/base/cart-service.yaml</span><span class="kind">зміни: +35 −0</span><span class="spacer"></span><button type="button" class="toggle">Показати весь файл</button><button type="button" class="copy" data-copy="code-S4-k8s-base-cart-service-yaml" title="Копіюється весь файл після кроку">Копіювати файл</button></div><pre class="code diff"><code><span class="ln hunk">рядки 15–22</span><span class="ln ctx">      labels:</span><span class="ln ctx">        app: cart-service</span><span class="ln ctx">    spec:</span><span class="ln add">      # preStop sleep (5 s) -&gt; SIGTERM -&gt; Spring graceful shutdown (up to 20 s) must fit into this, otherwise SIGKILL.</span><span class="ln add">      terminationGracePeriodSeconds: 30</span><span class="ln ctx">      containers:</span><span class="ln ctx">        - name: cart-service</span><span class="ln ctx">          image: scaleshop/cart-service:dev</span><span class="ln hunk">рядки 26–66</span><span class="ln ctx">              value: postgres.scaleshop.svc.cluster.local</span><span class="ln ctx">            - name: CATALOG_BASE_URL</span><span class="ln ctx">              value: http://catalog-service.scaleshop.svc.cluster.local:8080</span><span class="ln add">            - name: JAVA_TOOL_OPTIONS # heap = 75% of limits.memory</span><span class="ln add">              value: "-XX:MaxRAMPercentage=75"</span><span class="ln ctx">          ports:</span><span class="ln ctx">            - containerPort: 8080</span><span class="ln add">          resources:</span><span class="ln add">            requests:</span><span class="ln add">              cpu: 250m</span><span class="ln add">              memory: 512Mi</span><span class="ln add">            limits:</span><span class="ln add">              memory: 512Mi</span><span class="ln add">              cpu: "1" # see catalog-service.yaml about CPU limits</span><span class="ln add">          startupProbe:</span><span class="ln add">            httpGet:</span><span class="ln add">              path: /actuator/health/liveness</span><span class="ln add">              port: 8080</span><span class="ln add">            periodSeconds: 2</span><span class="ln add">            failureThreshold: 60</span><span class="ln add">          readinessProbe:</span><span class="ln add">            httpGet:</span><span class="ln add">              path: /actuator/health/readiness</span><span class="ln add">              port: 8080</span><span class="ln add">            periodSeconds: 5</span><span class="ln add">            timeoutSeconds: 2</span><span class="ln add">            failureThreshold: 2</span><span class="ln add">          livenessProbe:</span><span class="ln add">            httpGet:</span><span class="ln add">              path: /actuator/health/liveness</span><span class="ln add">              port: 8080</span><span class="ln add">            periodSeconds: 10</span><span class="ln add">            timeoutSeconds: 2</span><span class="ln add">            failureThreshold: 3</span><span class="ln add">          lifecycle:</span><span class="ln add">            preStop:</span><span class="ln add">              sleep:</span><span class="ln add">                seconds: 5</span><span class="ln ctx">---</span><span class="ln ctx">apiVersion: v1</span><span class="ln ctx">kind: Service</span></code></pre><pre class="code full"><code id="code-S4-k8s-base-cart-service-yaml">apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cart-service
+  namespace: scaleshop
+  labels:
+    app: cart-service
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: cart-service
+  template:
+    metadata:
+      labels:
+        app: cart-service
+    spec:
+      # preStop sleep (5 s) -&gt; SIGTERM -&gt; Spring graceful shutdown (up to 20 s) must fit into this, otherwise SIGKILL.
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: cart-service
+          image: scaleshop/cart-service:dev
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: DB_HOST
+              value: postgres.scaleshop.svc.cluster.local
+            - name: CATALOG_BASE_URL
+              value: http://catalog-service.scaleshop.svc.cluster.local:8080
+            - name: JAVA_TOOL_OPTIONS # heap = 75% of limits.memory
+              value: "-XX:MaxRAMPercentage=75"
+          ports:
+            - containerPort: 8080
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              memory: 512Mi
+              cpu: "1" # see catalog-service.yaml about CPU limits
+          startupProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: 8080
+            periodSeconds: 2
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: 8080
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 2
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: 8080
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 3
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 5
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: cart-service
+  namespace: scaleshop
+spec:
+  selector:
+    app: cart-service
+  ports:
+    - port: 8080
+      targetPort: 8080
+</code></pre></div><div class="file" data-mode="diff"><div class="file-head"><span class="path">k8s/base/edge.yaml</span><span class="kind">зміни: +32 −2</span><span class="spacer"></span><button type="button" class="toggle">Показати весь файл</button><button type="button" class="copy" data-copy="code-S4-k8s-base-edge-yaml" title="Копіюється весь файл після кроку">Копіювати файл</button></div><pre class="code diff"><code><span class="ln hunk">рядки 22–32</span><span class="ln ctx">          env:</span><span class="ln ctx">            - name: FRONTEND_HOST</span><span class="ln ctx">              value: frontend.scaleshop.svc.cluster.local</span><span class="ln add">            # Headless Services (below): nginx gets the pod IPs and balances the pods itself.</span><span class="ln ctx">            - name: CATALOG_HOST</span><span class="ln del">              value: catalog-service.scaleshop.svc.cluster.local</span><span class="ln add">              value: catalog-service-pods.scaleshop.svc.cluster.local</span><span class="ln ctx">            - name: CART_HOST</span><span class="ln del">              value: cart-service.scaleshop.svc.cluster.local</span><span class="ln add">              value: cart-service-pods.scaleshop.svc.cluster.local</span><span class="ln ctx">            - name: DNS_RESOLVER # the cluster DNS; nginx needs full names (it does not use search domains)</span><span class="ln ctx">              value: kube-dns.kube-system.svc.cluster.local</span><span class="ln ctx">          ports:</span><span class="ln hunk">рядки 45–76</span><span class="ln ctx">    - port: 80</span><span class="ln ctx">      targetPort: 80</span><span class="ln ctx">      nodePort: 30080</span><span class="ln add">---</span><span class="ln add"># Headless Service (clusterIP: None): DNS answers with the IPs of the Ready pods instead of one virtual IP.</span><span class="ln add"># Behind a ClusterIP kube-proxy picks a pod once per TCP connection, and the edge keeps its connections open</span><span class="ln add"># (keepalive): new replicas would get no traffic from it. Readiness = membership in this DNS answer.</span><span class="ln add">apiVersion: v1</span><span class="ln add">kind: Service</span><span class="ln add">metadata:</span><span class="ln add">  name: catalog-service-pods</span><span class="ln add">  namespace: scaleshop</span><span class="ln add">spec:</span><span class="ln add">  clusterIP: None</span><span class="ln add">  selector:</span><span class="ln add">    app: catalog-service</span><span class="ln add">  ports:</span><span class="ln add">    - port: 8080</span><span class="ln add">      targetPort: 8080</span><span class="ln add">---</span><span class="ln add">apiVersion: v1</span><span class="ln add">kind: Service</span><span class="ln add">metadata:</span><span class="ln add">  name: cart-service-pods</span><span class="ln add">  namespace: scaleshop</span><span class="ln add">spec:</span><span class="ln add">  clusterIP: None</span><span class="ln add">  selector:</span><span class="ln add">    app: cart-service</span><span class="ln add">  ports:</span><span class="ln add">    - port: 8080</span><span class="ln add">      targetPort: 8080</span></code></pre><pre class="code full"><code id="code-S4-k8s-base-edge-yaml">apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: edge
+  namespace: scaleshop
+  labels:
+    app: edge
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: edge
+  template:
+    metadata:
+      labels:
+        app: edge
+    spec:
+      containers:
+        - name: edge
+          image: scaleshop/edge:dev
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: FRONTEND_HOST
+              value: frontend.scaleshop.svc.cluster.local
+            # Headless Services (below): nginx gets the pod IPs and balances the pods itself.
+            - name: CATALOG_HOST
+              value: catalog-service-pods.scaleshop.svc.cluster.local
+            - name: CART_HOST
+              value: cart-service-pods.scaleshop.svc.cluster.local
+            - name: DNS_RESOLVER # the cluster DNS; nginx needs full names (it does not use search domains)
+              value: kube-dns.kube-system.svc.cluster.local
+          ports:
+            - containerPort: 80
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: edge
+  namespace: scaleshop
+spec:
+  type: NodePort
+  selector:
+    app: edge
+  ports:
+    - port: 80
+      targetPort: 80
+      nodePort: 30080
+---
+# Headless Service (clusterIP: None): DNS answers with the IPs of the Ready pods instead of one virtual IP.
+# Behind a ClusterIP kube-proxy picks a pod once per TCP connection, and the edge keeps its connections open
+# (keepalive): new replicas would get no traffic from it. Readiness = membership in this DNS answer.
+apiVersion: v1
+kind: Service
+metadata:
+  name: catalog-service-pods
+  namespace: scaleshop
+spec:
+  clusterIP: None
+  selector:
+    app: catalog-service
+  ports:
+    - port: 8080
+      targetPort: 8080
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: cart-service-pods
+  namespace: scaleshop
+spec:
+  clusterIP: None
+  selector:
+    app: cart-service
+  ports:
+    - port: 8080
+      targetPort: 8080
+</code></pre></div><div class="file" data-mode="diff"><div class="file-head"><span class="path">catalog-service/src/main/resources/application.yml</span><span class="kind">зміни: +9 −0</span><span class="spacer"></span><button type="button" class="toggle">Показати весь файл</button><button type="button" class="copy" data-copy="code-S4-catalog-service-src-main-resources-application-yml" title="Копіюється весь файл після кроку">Копіювати файл</button></div><pre class="code diff"><code><span class="ln hunk">рядки 4–11</span><span class="ln ctx">spring:</span><span class="ln ctx">  application:</span><span class="ln ctx">    name: catalog-service</span><span class="ln add">  lifecycle:</span><span class="ln add">    timeout-per-shutdown-phase: 20s # graceful shutdown (on by default): finish in-flight requests, at most 20 s</span><span class="ln ctx">  datasource:</span><span class="ln ctx">    url: jdbc:postgresql://${DB_HOST:localhost}:5432/scaleshop</span><span class="ln ctx">    username: catalog_svc</span><span class="ln hunk">рядки 18–30</span><span class="ln ctx">    create-schemas: true</span><span class="ln ctx"></span><span class="ln ctx">management:</span><span class="ln add">  endpoint:</span><span class="ln add">    health:</span><span class="ln add">      probes:</span><span class="ln add">        # /actuator/health/liveness and /actuator/health/readiness for the K8s probes, also outside Kubernetes.</span><span class="ln add">        # The groups keep their defaults: only the application's own state, no database check.</span><span class="ln add">        # A shared database in liveness/readiness would fail every replica at once (cascading failure).</span><span class="ln add">        enabled: true</span><span class="ln ctx">  endpoints:</span><span class="ln ctx">    web:</span><span class="ln ctx">      exposure:</span></code></pre><pre class="code full"><code id="code-S4-catalog-service-src-main-resources-application-yml">server:
+  port: 8080 # the same port in every container; IDE run: --server.port=8081
+
+spring:
+  application:
+    name: catalog-service
+  lifecycle:
+    timeout-per-shutdown-phase: 20s # graceful shutdown (on by default): finish in-flight requests, at most 20 s
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:5432/scaleshop
+    username: catalog_svc
+    password: catalog_svc
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:10}
+  flyway:
+    schemas: catalog
+    default-schema: catalog
+    create-schemas: true
+
+management:
+  endpoint:
+    health:
+      probes:
+        # /actuator/health/liveness and /actuator/health/readiness for the K8s probes, also outside Kubernetes.
+        # The groups keep their defaults: only the application's own state, no database check.
+        # A shared database in liveness/readiness would fail every replica at once (cascading failure).
+        enabled: true
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+</code></pre></div><div class="file" data-mode="diff"><div class="file-head"><span class="path">cart-service/src/main/resources/application.yml</span><span class="kind">зміни: +9 −0</span><span class="spacer"></span><button type="button" class="toggle">Показати весь файл</button><button type="button" class="copy" data-copy="code-S4-cart-service-src-main-resources-application-yml" title="Копіюється весь файл після кроку">Копіювати файл</button></div><pre class="code diff"><code><span class="ln hunk">рядки 4–11</span><span class="ln ctx">spring:</span><span class="ln ctx">  application:</span><span class="ln ctx">    name: cart-service</span><span class="ln add">  lifecycle:</span><span class="ln add">    timeout-per-shutdown-phase: 20s # graceful shutdown (on by default): finish in-flight requests, at most 20 s</span><span class="ln ctx">  datasource:</span><span class="ln ctx">    url: jdbc:postgresql://${DB_HOST:localhost}:5432/scaleshop</span><span class="ln ctx">    username: cart_svc</span><span class="ln hunk">рядки 27–39</span><span class="ln ctx">  base-url: ${CATALOG_BASE_URL:http://catalog-service:8080} # IDE run: --catalog.base-url=http://localhost:8081</span><span class="ln ctx"></span><span class="ln ctx">management:</span><span class="ln add">  endpoint:</span><span class="ln add">    health:</span><span class="ln add">      probes:</span><span class="ln add">        # /actuator/health/liveness and /actuator/health/readiness for the K8s probes, also outside Kubernetes.</span><span class="ln add">        # The groups keep their defaults: only the application's own state, no database check.</span><span class="ln add">        # A shared database in liveness/readiness would fail every replica at once (cascading failure).</span><span class="ln add">        enabled: true</span><span class="ln ctx">  endpoints:</span><span class="ln ctx">    web:</span><span class="ln ctx">      exposure:</span></code></pre><pre class="code full"><code id="code-S4-cart-service-src-main-resources-application-yml">server:
+  port: 8080 # the same port in every container; IDE run: --server.port=8082
+
+spring:
+  application:
+    name: cart-service
+  lifecycle:
+    timeout-per-shutdown-phase: 20s # graceful shutdown (on by default): finish in-flight requests, at most 20 s
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:5432/scaleshop
+    username: cart_svc
+    password: cart_svc
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:10}
+  http:
+    clients:
+      # timeouts of the auto-configured RestClient.Builder used by CatalogClient:
+      # a hung catalog replica must not hold cart threads forever
+      connect-timeout: 2s
+      read-timeout: 5s
+  flyway:
+    schemas: cart
+    default-schema: cart
+    create-schemas: true
+
+catalog:
+  base-url: ${CATALOG_BASE_URL:http://catalog-service:8080} # IDE run: --catalog.base-url=http://localhost:8081
+
+management:
+  endpoint:
+    health:
+      probes:
+        # /actuator/health/liveness and /actuator/health/readiness for the K8s probes, also outside Kubernetes.
+        # The groups keep their defaults: only the application's own state, no database check.
+        # A shared database in liveness/readiness would fail every replica at once (cascading failure).
+        enabled: true
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+</code></pre></div><h4>Команди</h4><div class="cmds"><div class="cmd"><pre><code>scripts/kind-up.sh   # кластер scaleshop: збирає образи, завантажує в kind, застосовує k8s/base</code></pre><button type="button" class="copy">Копіювати</button></div><div class="cmd"><pre><code>kubectl -n scaleshop get pods -w</code></pre><button type="button" class="copy">Копіювати</button></div><div class="cmd"><pre><code>kubectl -n scaleshop describe pod -l app=catalog-service | grep -E 'Liveness|Readiness|Startup|Limits|Requests' -A2</code></pre><button type="button" class="copy">Копіювати</button></div><div class="cmd"><pre><code>kubectl -n scaleshop scale deploy/catalog-service --replicas=3</code></pre><button type="button" class="copy">Копіювати</button></div><div class="cmd"><pre><code>kubectl -n scaleshop get endpointslices -l kubernetes.io/service-name=catalog-service-pods</code></pre><button type="button" class="copy">Копіювати</button></div><div class="cmd"><pre><code># UI http://localhost:8088 → «Розподіл запитів»: три екземпляри catalog-service</code></pre><button type="button" class="copy">Копіювати</button></div></div><div class="expect"><h4>Що мають побачити студенти</h4><p>Поди переходять у Ready лише після того, як readiness-проба відповідає 200; QoS-клас Burstable. Після scale --replicas=3 нові поди з'являються в EndpointSlice тільки коли Ready, і за кілька секунд гістограма показує три екземпляри.</p></div><p class="behind-hint"><b>Якщо відстаємо:</b> Вставити маніфести повністю зі сторінки й пояснювати по готовому; кластер підняти під час перерви (scripts/kind-up.sh).</p></div>
+  </div>
+</section>
+
+<!-- ============================== 132–144 ============================== -->
+<section class="block" id="b-hpa" data-start="132" data-end="144" data-kind="theory" data-short="HPA">
+  <div class="gutter"><div class="mins">132–144<small>теорія, симулятор HPA</small></div></div>
+  <div class="content">
+    <h2>HorizontalPodAutoscaler</h2>
+    <p>HPA — це контур керування зі зворотним зв'язком. Кожні 15 секунд (параметр <code>--horizontal-pod-autoscaler-sync-period</code>) контролер читає метрики подів через Metrics API (у Kubernetes 1.37 — GA), порівнює з ціллю і змінює <code>replicas</code> у Deployment. Сам HPA подів не створює — це робить ReplicaSet.</p>
+    <div class="formula"><var>desired</var> = ⌈ <var>current</var> × <span class="frac"><span><var>currentValue</var></span><span><var>target</var></span></span> ⌉</div>
+    <p class="where">Для CPU <var>currentValue</var> — середнє завантаження готових подів у відсотках від <code>requests.cpu</code>. Приклад: 3 поди, середнє завантаження 90 %, ціль 60 %: ⌈3 × 90 / 60⌉ = ⌈4,5⌉ = 5 подів. Без <code>requests.cpu</code> відсоток не обчислити — HPA показує <code>&lt;unknown&gt;</code>.</p>
+    <div class="def"><dfn>Tolerance</dfn> — мертва зона навколо цілі: якщо |<var>currentValue</var> / <var>target</var> − 1| ≤ 0,1, HPA нічого не робить. Це захищає від коливань через шум метрик. У Kubernetes 1.37 tolerance можна задавати окремо для scale up і scale down прямо в HPA (функція стала stable).</div>
+    <h3>Поведінка: стабілізація і швидкість</h3>
+    <p>Секція <code>behavior</code> визначає, як швидко HPA реагує. <b>Вікно стабілізації</b> для scale down (типово 300 с) — HPA бере <em>максимум</em> рекомендацій за останні 5 хвилин, тож коротке падіння навантаження не прибирає поди. Для scale up вікно типово 0 с: реагувати одразу. <b>Політики</b> обмежують крок: типово вгору — більше з «+100 %» і «+4 поди» за 15 с, вниз — до −100 % за 15 с.</p>
+    <h3>Що може бути метрикою</h3>
+    <div class="table-wrap"><table class="cmp">
+      <thead><tr><th>Тип</th><th>Звідки</th><th>Приклад</th></tr></thead>
+      <tbody>
+        <tr><th>Resource</th><td>metrics-server, CPU і пам'ять подів</td><td>CPU 60 % від requests</td></tr>
+        <tr><th>Pods</th><td>Custom Metrics API, середнє по подах</td><td>запитів за секунду на под</td></tr>
+        <tr><th>Object</th><td>Метрика одного об'єкта кластера</td><td>RPS на Ingress</td></tr>
+        <tr><th>External</th><td>Метрика ззовні кластера</td><td>довжина черги в брокері</td></tr>
+      </tbody>
+    </table></div>
+    <h3>Прогрів JVM</h3>
+    <p>Нова JVM-репліка перші десятки секунд працює в інтерпретаторі й JIT-компілює гарячий код. Вона повільніша і споживає <em>більше</em> CPU на запит. Якщо під навантаженням HPA додає поди, а ті одразу отримують трафік і показують високий CPU, контролер вирішує, що подів замало, і додає ще. Захист: <code>startupProbe</code> і readiness, що вмикається після прогріву; HPA не враховує CPU подів, які ще не готові, у перші хвилини після старту; вікно стабілізації; ціль із запасом.</p>
+    <div class="sim" id="sim-hpa">
+      <h3>Симулятор 5. Контур HPA</h3>
+      <p class="how">Справжній алгоритм контролера: синхронізація кожні 15 с, формула з округленням угору, tolerance, вікно стабілізації (для scale down — максимум рекомендацій за вікно, для scale up — мінімум), типові політики кроку, неготові поди при scale up рахуються з нульовим завантаженням. Кожен под має <code>requests.cpu</code> = 500m і ліміт 1000m; новий под стає готовим через задану затримку старту, а потім ще хвилину «прогрівається» з додатковим CPU на запит. Верхній графік — попит і обслужене навантаження в ядрах, середній — бажані й готові репліки, нижній — середнє завантаження проти цілі із зоною tolerance.</p>
+      <div class="btnrow">
+        <div class="seg" id="hpa-prof" role="group" aria-label="Профіль навантаження">
+          <button type="button" data-p="step" aria-pressed="true">сходинка</button>
+          <button type="button" data-p="spike" aria-pressed="false">сплеск</button>
+          <button type="button" data-p="ramp" aria-pressed="false">лінійний ріст</button>
+          <button type="button" data-p="saw" aria-pressed="false">коливання</button>
+        </div>
+      </div>
+      <div class="controls">
+        <label><span class="lbl">ціль CPU, % від requests <output id="hpa-t-o"></output></span><input type="range" id="hpa-t" min="30" max="100" step="5" value="60"></label>
+        <label><span class="lbl">minReplicas <output id="hpa-min-o"></output></span><input type="range" id="hpa-min" min="1" max="5" step="1" value="1"></label>
+        <label><span class="lbl">maxReplicas <output id="hpa-max-o"></output></span><input type="range" id="hpa-max" min="2" max="20" step="1" value="10"></label>
+        <label><span class="lbl">вікно scale up, с <output id="hpa-up-o"></output></span><input type="range" id="hpa-up" min="0" max="300" step="15" value="0"></label>
+        <label><span class="lbl">вікно scale down, с <output id="hpa-down-o"></output></span><input type="range" id="hpa-down" min="0" max="600" step="15" value="300"></label>
+        <label><span class="lbl">tolerance <output id="hpa-tol-o"></output></span><input type="range" id="hpa-tol" min="0" max="0.3" step="0.01" value="0.1"></label>
+        <label><span class="lbl">старт пода (JVM), с <output id="hpa-st-o"></output></span><input type="range" id="hpa-st" min="5" max="120" step="5" value="30"></label>
+        <label><span class="lbl">надбавка CPU під час прогріву <output id="hpa-jit-o"></output></span><input type="range" id="hpa-jit" min="0" max="2" step="0.1" value="0.6"></label>
+      </div>
+      <canvas id="hpa-c" height="560"></canvas>
+      <div class="legend"><span><i style="background:var(--ink-3)"></i>попит, ядра</span><span><i style="background:var(--s3)"></i>обслужено</span><span><i style="background:var(--s1)"></i>бажані репліки</span><span><i style="background:var(--s5)"></i>готові репліки</span><span><i style="background:var(--s2)"></i>завантаження</span><span><i style="background:var(--warn)"></i>ціль</span></div>
+      <div class="readout" id="hpa-rd"></div>
+    </div>
+    <h3>Поруч із HPA</h3>
+    <ul>
+      <li><b>HPA + VPA</b> на одній метриці CPU конфліктують: VPA збільшує requests, від цього падає відсоток завантаження, HPA прибирає поди. Поєднують їх лише на різних метриках.</li>
+      <li><b>KEDA</b> — оператор, що масштабує за подіями (довжина черги Kafka, RabbitMQ, SQS, cron) і створює HPA під капотом.</li>
+      <li><b>Scale-to-zero</b> у самому HPA (<code>minReplicas: 0</code> з метриками типу Object або External) у Kubernetes 1.37 — beta; KEDA робить це давно.</li>
+      <li><b>Cluster Autoscaler</b> і <b>Karpenter</b> додають вузли, коли поди від HPA не вміщаються. HPA без автомасштабування вузлів упирається в Pending-поди.</li>
+    </ul>
+    <p class="behind-hint"><b>Якщо відстаємо:</b> KEDA, Karpenter — одним реченням.</p>
+    <aside class="ask"><h3>Запитання до аудиторії</h3><ol>
+      <li>4 поди, завантаження 65 %, ціль 60 %. Скільки подів захоче HPA? А при 70 %?</li>
+      <li>Навантаження впало о 12:00. Коли зменшиться кількість подів з типовою поведінкою і чому саме тоді?</li>
+    </ol>
+    <details><summary>відповіді</summary>65/60 ≈ 1,08 — у межах tolerance 0,1, лишається 4. 70/60 ≈ 1,17 → ⌈4 × 1,17⌉ = 5. Друге: не раніше ніж через 5 хвилин вікна стабілізації scale down, потім одним кроком.</details>
+    </aside>
+  </div>
+</section>
+
+<!-- ============================== 144–160 S5 ============================== -->
+<section class="block" id="b-s5" data-start="144" data-end="160" data-kind="live" data-short="S5 HPA">
+  <div class="gutter"><div class="mins">144–160<small>живе кодування</small></div></div>
+  <div class="content">
+    <h2><span class="tag">S5.</span> HPA під навантаженням</h2>
+    <p>Ставимо metrics-server, створюємо <code>HorizontalPodAutoscaler</code> v2 для catalog-service з секцією <code>behavior</code>, узгоджуємо розмір пулу Hikari з <code>max_connections</code> PostgreSQL і запускаємо k6 як Job у кластері. Дивимося, як ростуть репліки, і як через вікно стабілізації вони повертаються назад.</p>
+    <div class="step" id="step-S5"><h3>S5. HorizontalPodAutoscaler під навантаженням</h3><p class="step-goal"><b>Мета.</b> Увімкнути metrics-server, описати HPA autoscaling/v2 для catalog-service з ціллю 60 % CPU і явною поведінкою scaleUp/scaleDown, узгодити пул з'єднань БД з максимальною кількістю реплік і подати навантаження k6-Job.</p><h4>Файли</h4><div class="file" data-mode="full"><div class="file-head"><span class="path">k8s/base/catalog-service-hpa.yaml</span><span class="kind new">новий файл</span><span class="spacer"></span><button type="button" class="copy" data-copy="code-S5-k8s-base-catalog-service-hpa-yaml">Копіювати файл</button></div><pre class="code full"><code id="code-S5-k8s-base-catalog-service-hpa-yaml"># Every 15 s: desired = ceil(current replicas * current CPU utilization / 60%), clamped to 1..6.
+# Utilization = CPU usage / requests.cpu (250m), averaged over the Ready pods. No requests.cpu -&gt; &lt;unknown&gt;.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: catalog-service
+  namespace: scaleshop
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: catalog-service
+  minReplicas: 1
+  maxReplicas: 6 # bounded by the database: 6 replicas x DB_POOL_SIZE 5 connections
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 60
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 0 # react at once (the default for scale-up)
+      selectPolicy: Max # of the policies below, take the one that allows the bigger step
+      policies:
+        - type: Percent
+          value: 100 # double the replicas...
+          periodSeconds: 15
+        - type: Pods
+          value: 4 # ...or add 4 pods, per 15 s
+          periodSeconds: 15
+      # tolerance: 0.05 # react to a 5% deviation instead of the cluster default 10% (stable since Kubernetes 1.37)
+    scaleDown:
+      # Scale down to the highest recommendation of the last 60 s; protects from flapping.
+      # 60 s for the demo; the default is 300 s.
+      stabilizationWindowSeconds: 60
+      policies:
+        - type: Percent
+          value: 50 # remove at most half of the pods per 30 s
+          periodSeconds: 30
+</code></pre></div><div class="file" data-mode="diff"><div class="file-head"><span class="path">k8s/base/kustomization.yaml</span><span class="kind">зміни: +1 −0</span><span class="spacer"></span><button type="button" class="toggle">Показати весь файл</button><button type="button" class="copy" data-copy="code-S5-k8s-base-kustomization-yaml" title="Копіюється весь файл після кроку">Копіювати файл</button></div><pre class="code diff"><code><span class="ln hunk">рядки 4–10</span><span class="ln ctx">  - namespace.yaml</span><span class="ln ctx">  - postgres.yaml</span><span class="ln ctx">  - catalog-service.yaml</span><span class="ln add">  - catalog-service-hpa.yaml</span><span class="ln ctx">  - cart-service.yaml</span><span class="ln ctx">  - frontend.yaml</span><span class="ln ctx">  - edge.yaml</span></code></pre><pre class="code full"><code id="code-S5-k8s-base-kustomization-yaml">apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespace.yaml
+  - postgres.yaml
+  - catalog-service.yaml
+  - catalog-service-hpa.yaml
+  - cart-service.yaml
+  - frontend.yaml
+  - edge.yaml
+</code></pre></div><div class="file" data-mode="diff"><div class="file-head"><span class="path">k8s/base/catalog-service.yaml</span><span class="kind">зміни: +5 −1</span><span class="spacer"></span><button type="button" class="toggle">Показати весь файл</button><button type="button" class="copy" data-copy="code-S5-k8s-base-catalog-service-yaml" title="Копіюється весь файл після кроку">Копіювати файл</button></div><pre class="code diff"><code><span class="ln hunk">рядки 6–12</span><span class="ln ctx">  labels:</span><span class="ln ctx">    app: catalog-service</span><span class="ln ctx">spec:</span><span class="ln del">  replicas: 1</span><span class="ln add">  # No "replicas": the HPA owns this number. With it, every "kubectl apply" would reset the Deployment to 1.</span><span class="ln ctx">  selector:</span><span class="ln ctx">    matchLabels:</span><span class="ln ctx">      app: catalog-service</span><span class="ln hunk">рядки 26–35</span><span class="ln ctx">              value: postgres.scaleshop.svc.cluster.local</span><span class="ln ctx">            - name: JAVA_TOOL_OPTIONS # heap = 75% of limits.memory</span><span class="ln ctx">              value: "-XX:MaxRAMPercentage=75"</span><span class="ln add">            # Hikari pool per replica. HPA max 6 x 5 = 30, plus cart-service 10 per replica,</span><span class="ln add">            # must stay below PostgreSQL max_connections (100). More replicas need a smaller pool or PgBouncer.</span><span class="ln add">            - name: DB_POOL_SIZE</span><span class="ln add">              value: "5"</span><span class="ln ctx">          ports:</span><span class="ln ctx">            - containerPort: 8080</span><span class="ln ctx">          resources:</span></code></pre><pre class="code full"><code id="code-S5-k8s-base-catalog-service-yaml">apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: catalog-service
+  namespace: scaleshop
+  labels:
+    app: catalog-service
+spec:
+  # No "replicas": the HPA owns this number. With it, every "kubectl apply" would reset the Deployment to 1.
+  selector:
+    matchLabels:
+      app: catalog-service
+  template:
+    metadata:
+      labels:
+        app: catalog-service
+    spec:
+      # preStop sleep (5 s) -&gt; SIGTERM -&gt; Spring graceful shutdown (up to 20 s) must fit into this, otherwise SIGKILL.
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: catalog-service
+          image: scaleshop/catalog-service:dev
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: DB_HOST
+              value: postgres.scaleshop.svc.cluster.local
+            - name: JAVA_TOOL_OPTIONS # heap = 75% of limits.memory
+              value: "-XX:MaxRAMPercentage=75"
+            # Hikari pool per replica. HPA max 6 x 5 = 30, plus cart-service 10 per replica,
+            # must stay below PostgreSQL max_connections (100). More replicas need a smaller pool or PgBouncer.
+            - name: DB_POOL_SIZE
+              value: "5"
+          ports:
+            - containerPort: 8080
+          resources:
+            requests: # what the scheduler reserves on a node; the base for HPA utilization
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              memory: 512Mi # = request: memory cannot be throttled, only OOM-killed
+              # A CPU limit throttles the pod even when the node has idle cores (CFS quota).
+              # Many teams set no CPU limit at all; here it keeps one hot pod from starving the kind nodes.
+              cpu: "1"
+          # Is the JVM up yet? Until it succeeds, liveness and readiness are not run: a slow start is not a "hang".
+          startupProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: 8080
+            periodSeconds: 2
+            failureThreshold: 60 # up to 120 s to start
+          # May I get traffic? Failing -&gt; the pod leaves the Service endpoints, nothing is restarted.
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: 8080
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 2
+          # Is the process stuck? Failing -&gt; the container is restarted. Generous: a busy pod is not a dead pod.
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: 8080
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 3
+          lifecycle:
+            # Removing a pod from endpoints, kube-proxy and the edge's DNS cache takes a few seconds.
+            # Keep serving during that time, then let Spring stop. Done by the kubelet: no "sleep" binary needed in the image.
+            preStop:
+              sleep:
+                seconds: 5
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: catalog-service
+  namespace: scaleshop
+spec:
+  selector:
+    app: catalog-service
+  ports:
+    - port: 8080
+      targetPort: 8080
+</code></pre></div><h4>Команди</h4><div class="cmds"><div class="cmd"><pre><code>kubectl apply -f https://github.com/kubernetes-sigs/metrics-server/releases/latest/download/components.yaml</code></pre><button type="button" class="copy">Копіювати</button></div><div class="cmd"><pre><code>kubectl -n kube-system patch deployment metrics-server --type=json -p '[{"op":"add","path":"/spec/template/spec/containers/0/args/-","value":"--kubelet-insecure-tls"}]'   # kind: kubelet із самопідписаним сертифікатом</code></pre><button type="button" class="copy">Копіювати</button></div><div class="cmd"><pre><code>kubectl -n kube-system rollout status deployment/metrics-server</code></pre><button type="button" class="copy">Копіювати</button></div><div class="cmd"><pre><code>kubectl -n scaleshop top pods</code></pre><button type="button" class="copy">Копіювати</button></div><div class="cmd"><pre><code>kubectl apply -k k8s/base</code></pre><button type="button" class="copy">Копіювати</button></div><div class="cmd"><pre><code>kubectl -n scaleshop get hpa catalog-service -w   # у другому терміналі</code></pre><button type="button" class="copy">Копіювати</button></div><div class="cmd"><pre><code>kubectl -n scaleshop delete job k6-quote --ignore-not-found &amp;&amp; kubectl -n scaleshop apply -f k8s/tools/k6-job.yaml</code></pre><button type="button" class="copy">Копіювати</button></div><div class="cmd"><pre><code>kubectl -n scaleshop logs -f job/k6-quote</code></pre><button type="button" class="copy">Копіювати</button></div><div class="cmd"><pre><code>kubectl -n scaleshop describe hpa catalog-service   # Events: New size …</code></pre><button type="button" class="copy">Копіювати</button></div></div><div class="expect"><h4>Що мають побачити студенти</h4><p>TARGETS спершу &lt;unknown&gt;, за ~1 хв — cpu: N%/60%. Під навантаженням k6 кількість реплік зростає (до 6) протягом 1–3 хв; після завершення Job приблизно через 60 с вікна стабілізації реплік стає вдвічі менше кожні 30 с, аж до 1.</p></div><p class="behind-hint"><b>Якщо відстаємо:</b> Встановити metrics-server і запустити k6-Job заздалегідь, під час теорії HPA; на занятті показати лише kubectl get hpa -w і describe hpa.</p></div>
+  </div>
+</section>
+
+<!-- ============================== 160–172 ============================== -->
+<section class="block" id="b-prod" data-start="160" data-end="172" data-kind="theory" data-short="Продакшн">
+  <div class="gutter"><div class="mins">160–172<small>теорія</small></div></div>
+  <div class="content">
+    <h2>Продакшн-практика</h2>
+    <h3>Планування потужності</h3>
+    <p>Автомасштабування не скасовує планування. Спершу навантажувальним тестом визначають, скільки RPS тримає один под при дотриманні SLO (наприклад, p95 &lt; 200 мс). Тоді мінімальна кількість подів на піку — ⌈пікові RPS / RPS на под⌉, плюс запас на відмову однієї зони або вузла. <code>maxReplicas</code> обирають з цього розрахунку і з того, що витримають залежності, а не «про всяк випадок 100».</p>
+    <h3>Навантажувальні тести</h3>
+    <div class="table-wrap"><table class="cmp">
+      <thead><tr><th>Вид</th><th>Питання, на яке відповідає</th></tr></thead>
+      <tbody>
+        <tr><th>Load</th><td>Чи тримаємо очікуваний пік у межах SLO?</td></tr>
+        <tr><th>Stress</th><td>Де точка зламу і як система деградує після неї?</td></tr>
+        <tr><th>Spike</th><td>Чи встигає автомасштабування за різким стрибком?</td></tr>
+        <tr><th>Soak</th><td>Чи немає витоків пам'яті і з'єднань за години роботи?</td></tr>
+      </tbody>
+    </table></div>
+    <p>Для перевірки затримки потрібна <b>відкрита модель</b> навантаження: запити надходять із заданою інтенсивністю незалежно від того, чи відповіла система (у k6 — executor <code>constant-arrival-rate</code>). У закритій моделі (N віртуальних користувачів, кожен чекає відповіді) повільна система сама зменшує навантаження на себе, і тест показує затримку кращою, ніж її побачать користувачі.</p>
+    <h3>Доступність при масштабуванні</h3>
+    <p><b>PodDisruptionBudget</b> обмежує, скільки подів можна одночасно вивести при плановому обслуговуванні вузлів (drain), наприклад <code>minAvailable: 2</code>. <b>topologySpreadConstraints</b> розкладають репліки по вузлах і зонах, щоб три репліки не опинились на одному вузлі, який впаде разом з усіма.</p>
+    <h3>БД — вузьке місце горизонтального масштабування</h3>
+    <p>Кожна репліка відкриває власний пул з'єднань. HPA множить репліки — і множить з'єднання до однієї бази.</p>
+    <div class="formula"><var>N</var><sub>max реплік</sub> × <var>pool</var> ≤ <var>max_connections</var> − <var>резерв</var></div>
+    <div class="sim" id="pool">
+      <div class="controls">
+        <label><span class="lbl">maxReplicas catalog <output id="pl-c-o"></output></span><input type="range" id="pl-c" min="1" max="20" step="1" value="10"></label>
+        <label><span class="lbl">maxReplicas cart <output id="pl-k-o"></output></span><input type="range" id="pl-k" min="1" max="20" step="1" value="5"></label>
+        <label><span class="lbl">Hikari pool на репліку <output id="pl-p-o"></output></span><input type="range" id="pl-p" min="2" max="30" step="1" value="10"></label>
+        <label><span class="lbl">max_connections PostgreSQL <output id="pl-m-o"></output></span><input type="range" id="pl-m" min="50" max="500" step="10" value="100"></label>
+      </div>
+      <div class="readout" id="pl-r"></div>
+    </div>
+    <p>Типове значення <code>max_connections</code> у PostgreSQL — 100, кілька з'єднань зарезервовано для суперкористувача. Більший пул не означає більшу пропускну здатність: БД з 8 ядрами не виконує 300 запитів паралельно швидше, ніж 30. Рішення — малі пули в сервісах і <b>PgBouncer</b> у режимі transaction pooling між сервісами та БД, а для читання — репліки БД.</p>
+    <p class="behind-hint"><b>Якщо відстаємо:</b> лишити тільки формулу пулів БД.</p>
+    <aside class="ask"><h3>Запитання до аудиторії</h3><ol>
+      <li>HPA для catalog має <code>maxReplicas: 20</code>, пул Hikari — 10. Що станеться на піку з типовою PostgreSQL?</li>
+      <li>Чому тест із 100 віртуальними користувачами, які чекають відповіді, може приховати проблему затримки?</li>
+    </ol></aside>
+  </div>
+</section>
+
+<!-- ============================== 172–180 ============================== -->
+<section class="block" id="b-summary" data-start="172" data-end="180" data-kind="theory" data-short="Підсумок">
+  <div class="gutter"><div class="mins">172–180<small>підсумок</small></div></div>
+  <div class="content">
+    <h2>Підсумок</h2>
+    <div class="table-wrap"><table class="cmp">
+      <thead><tr><th>Крок</th><th>Що зробили</th><th>Який принцип</th></tr></thead>
+      <tbody>
+        <tr><th>S1</th><td>CPU і RAM-ліміти, частка heap</td><td>Вертикальне масштабування працює, лише якщо процес бачить свої ліміти</td></tr>
+        <tr><th>S2</th><td>Кошик у PostgreSQL, три репліки</td><td>Горизонтальне масштабування вимагає stateless</td></tr>
+        <tr><th>S3</th><td>nginx upstream з least_conn і resolve</td><td>Алгоритм і health checks визначають, чи допоможуть нові репліки</td></tr>
+        <tr><th>S4</th><td>requests, limits, проби, preStop</td><td>Readiness — членство в пулі, draining — коректне виведення</td></tr>
+        <tr><th>S5</th><td>HPA з behavior, пул БД, k6</td><td>Автомасштабування — контур керування з затримками і межами</td></tr>
+      </tbody>
+    </table></div>
+    <h3>Контрольні запитання</h3>
+    <aside class="ask"><h3>Запитання до аудиторії</h3><ol>
+      <li>Сформулюйте закон Літтла і поясніть, чому повільна БД вичерпує пул потоків сервісу.</li>
+      <li>Чим USL відрізняється від закону Амдала і що означає пік N*?</li>
+      <li>Як JVM обчислює <code>availableProcessors</code> у контейнері з лімітом 0,5 CPU і чому це важливо?</li>
+      <li>Назвіть п'ять видів стану в сервісі, які заважають горизонтальному масштабуванню, і куди їх перенести.</li>
+      <li>Чому P2C майже так само добрий, як least-connections, але простіший для кількох балансувальників?</li>
+      <li>Як HPA обчислює бажану кількість реплік і для чого потрібні tolerance та вікно стабілізації?</li>
+      <li>Чому кількість реплік не можна збільшувати безмежно, навіть якщо вузлів досить?</li>
+    </ol></aside>
+    <h3>На практичному занятті</h3>
+    <p>Повторити S1–S5 на демо самостійно, виміряти k6 залежність p95 від кількості реплік catalog-service (1, 2, 3, 5) і пояснити отриману криву через USL: де вона перестає рости і що є спільним ресурсом.</p>
+    <p class="behind-hint"><b>Якщо відстаємо:</b> 3 запитання замість 7, решта — для самоперевірки.</p>
+  </div>
+</section>
+</main>
+<script>
+/* Лекція «Масштабування»: таймер, навігація, копіювання коду, п'ять симуляторів. Без залежностей. */
+(function () {
+  "use strict";
+
+  var $ = function (id) { return document.getElementById(id); };
+  var LECTURE_MIN = 180;
+  var reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var store = {
+    get: function (k, d) { try { var v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+    set: function (k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* file:// без сховища */ } }
+  };
+  function cssVar(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+  function fmtNum(x, d) { return x.toLocaleString("uk-UA", { minimumFractionDigits: d || 0, maximumFractionDigits: d || 0 }); }
+  function clamp(x, a, b) { return Math.max(a, Math.min(b, x)); }
+  function pct(arr, p) {
+    if (!arr.length) return 0;
+    var s = arr.slice().sort(function (a, b) { return a - b; });
+    return s[Math.min(s.length - 1, Math.max(0, Math.ceil(p / 100 * s.length) - 1))];
+  }
+  function mulberry32(seed) {
+    return function () {
+      seed |= 0; seed = seed + 0x6D2B79F5 | 0;
+      var t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+      return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    };
+  }
+
+  /* ---------------- Перемальовування при зміні теми й розміру ---------------- */
+  var redraws = [];
+  function onRedraw(fn) { redraws.push(fn); }
+  function redrawAll() { redraws.forEach(function (f) { f(); }); }
+  var rT = null;
+  window.addEventListener("resize", function () { clearTimeout(rT); rT = setTimeout(redrawAll, 120); });
+
+  /* ---------------- Тема ---------------- */
+  var themeBtn = $("theme");
+  function applyTheme(t) {
+    document.documentElement.setAttribute("data-theme", t);
+    themeBtn.textContent = t === "dark" ? "Світла тема" : "Темна тема";
+    store.set("msa-theme", t);
+    redrawAll();
+  }
+  themeBtn.addEventListener("click", function () {
+    applyTheme(document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark");
+  });
+
+  /* ---------------- Блоки, стрічка розкладу, таймер ---------------- */
+  var blocks = Array.prototype.slice.call(document.querySelectorAll("section.block")).map(function (el) {
+    return { el: el, id: el.id, start: +el.dataset.start, end: +el.dataset.end, kind: el.dataset.kind, short: el.dataset.short };
+  });
+  var strip = $("strip");
+  blocks.forEach(function (b) {
+    var a = document.createElement("a");
+    a.href = "#" + b.id;
+    a.style.flex = String(b.end - b.start);
+    a.dataset.kind = b.kind;
+    a.title = b.start + "–" + b.end + " хв: " + b.short;
+    a.textContent = b.short;
+    a.addEventListener("click", function (e) { e.preventDefault(); goTo(blocks.indexOf(b)); });
+    b.link = a;
+    strip.appendChild(a);
+  });
+  var fill = document.createElement("div"); fill.className = "fill"; strip.appendChild(fill);
+  var head = document.createElement("div"); head.className = "head"; strip.appendChild(head);
+
+  var bar = $("bar");
+  function barH() { return bar.getBoundingClientRect().height; }
+  function syncBarH() { document.documentElement.style.setProperty("--bar-h", Math.round(barH()) + "px"); }
+  window.addEventListener("resize", syncBarH); syncBarH();
+  function viewingIndex() {
+    var line = barH() + 60, idx = 0;
+    for (var i = 0; i < blocks.length; i++) { if (blocks[i].el.getBoundingClientRect().top <= line) idx = i; }
+    return idx;
+  }
+  function goTo(i) {
+    i = clamp(i, 0, blocks.length - 1);
+    var top = blocks[i].el.getBoundingClientRect().top + window.scrollY - barH() - 8;
+    window.scrollTo({ top: top, behavior: reduceMotion ? "auto" : "smooth" });
+    history.replaceState(null, "", "#" + blocks[i].id);
+  }
+
+  var timer = store.get("msa-timer", { acc: 0, startedAt: null });
+  function elapsedMs() { return timer.acc + (timer.startedAt ? Date.now() - timer.startedAt : 0); }
+  function toggleTimer() {
+    if (timer.startedAt) { timer.acc += Date.now() - timer.startedAt; timer.startedAt = null; }
+    else { timer.startedAt = Date.now(); }
+    store.set("msa-timer", timer); renderTimer();
+  }
+  $("t-start").addEventListener("click", toggleTimer);
+  $("t-reset").addEventListener("click", function () {
+    if (elapsedMs() > 60000 && !confirm("Скинути таймер пари?")) return;
+    timer = { acc: 0, startedAt: null }; store.set("msa-timer", timer); renderTimer();
+  });
+  $("nav-prev").addEventListener("click", function () { goTo(viewingIndex() - 1); });
+  $("nav-next").addEventListener("click", function () { goTo(viewingIndex() + 1); });
+
+  function renderTimer() {
+    var ms = elapsedMs(), sec = Math.floor(ms / 1000), min = ms / 60000;
+    var hh = Math.floor(sec / 3600), mm = Math.floor(sec % 3600 / 60), ss = sec % 60;
+    $("clock").textContent = (hh ? hh + ":" + String(mm).padStart(2, "0") : String(mm).padStart(2, "0")) + ":" + String(ss).padStart(2, "0");
+    $("clock").classList.toggle("running", !!timer.startedAt);
+    $("t-start").textContent = timer.startedAt ? "Пауза" : (ms > 0 ? "Продовжити" : "Старт");
+    var p = clamp(min / LECTURE_MIN, 0, 1) * 100;
+    fill.style.width = p + "%"; head.style.left = p + "%";
+    head.style.display = ms > 0 ? "block" : "none";
+
+    var vi = viewingIndex(), v = blocks[vi];
+    var si = -1;
+    blocks.forEach(function (b, i) {
+      if (min >= b.start && min < b.end) si = i;
+      b.link.classList.toggle("done", ms > 0 && min >= b.end);
+      b.link.classList.toggle("viewing", i === vi);
+    });
+    blocks.forEach(function (b, i) { b.el.classList.toggle("current-sched", ms > 0 && i === si); });
+    var now = $("now");
+    if (ms === 0) { now.innerHTML = "Таймер не запущено. На екрані: <b>" + v.short + "</b> (" + v.start + "–" + v.end + " хв)."; return; }
+    var html;
+    if (si === -1) html = "Час пари минув. На екрані: <b>" + v.short + "</b>.";
+    else {
+      var s = blocks[si], left = Math.ceil(s.end - min);
+      html = "За розкладом: <b>" + s.short + "</b> (" + s.start + "–" + s.end + "), до кінця блоку " + left + " хв. На екрані: <b>" + v.short + "</b>.";
+    }
+    if (min > v.end + 0.5) html += '<span class="lag behind">відстаємо на ' + Math.round(min - v.end) + " хв</span>";
+    else if (min < v.start - 1) html += '<span class="lag ahead">випереджаємо на ' + Math.round(v.start - min) + " хв</span>";
+    now.innerHTML = html;
+  }
+  setInterval(renderTimer, 500);
+  var sT = null;
+  window.addEventListener("scroll", function () { if (!sT) sT = requestAnimationFrame(function () { sT = null; renderTimer(); }); }, { passive: true });
+
+  document.addEventListener("keydown", function (e) {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    var t = e.target, tag = t && t.tagName;
+    if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA" || (t && t.isContentEditable)) return;
+    if (e.key === "ArrowRight" || e.key === "PageDown") { e.preventDefault(); goTo(viewingIndex() + 1); }
+    else if (e.key === "ArrowLeft" || e.key === "PageUp") { e.preventDefault(); goTo(viewingIndex() - 1); }
+    else if (e.code === "KeyT") { e.preventDefault(); toggleTimer(); }
+  });
+
+  /* ---------------- Копіювання й перемикання diff / файл ---------------- */
+  function copyText(text, btn) {
+    function ok() { var o = btn.textContent; btn.textContent = "Скопійовано"; btn.classList.add("done"); setTimeout(function () { btn.textContent = o; btn.classList.remove("done"); }, 1400); }
+    function fallback() {
+      var ta = document.createElement("textarea"); ta.value = text; ta.setAttribute("readonly", "");
+      ta.style.position = "fixed"; ta.style.opacity = "0"; document.body.appendChild(ta); ta.select();
+      try { document.execCommand("copy"); ok(); } catch (e) { btn.textContent = "Виділіть і Ctrl+C"; }
+      document.body.removeChild(ta);
+    }
+    if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(ok, fallback); else fallback();
+  }
+  document.addEventListener("click", function (e) {
+    var btn = e.target.closest && e.target.closest("button.copy");
+    if (btn) {
+      var src = btn.dataset.copy ? document.getElementById(btn.dataset.copy) : btn.closest(".cmd").querySelector("pre code");
+      if (src) copyText(src.textContent, btn);
+      return;
+    }
+    var tg = e.target.closest && e.target.closest("button.toggle");
+    if (tg) {
+      var f = tg.closest(".file"), m = f.dataset.mode === "diff" ? "full" : "diff";
+      f.dataset.mode = m; tg.textContent = m === "diff" ? "Показати весь файл" : "Показати зміни";
+    }
+  });
+
+  /* ---------------- Полотно й осі ---------------- */
+  function setup(canvas) {
+    var dpr = window.devicePixelRatio || 1;
+    var h = +canvas.getAttribute("height") / (canvas.dataset.h ? 1 : 1);
+    if (!canvas.dataset.h) canvas.dataset.h = String(h);
+    h = +canvas.dataset.h;
+    var w = canvas.clientWidth || 800;
+    if (w < 700) h = Math.round(h * 0.8);
+    canvas.style.height = h + "px";
+    canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+    var ctx = canvas.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    ctx.font = "15px " + cssVar("--f-body");
+    ctx.lineJoin = "round"; ctx.lineCap = "round";
+    return { ctx: ctx, w: w, h: h };
+  }
+  // Панель графіка: box {x,y,w,h}, діапазони, підписи осей
+  function panel(ctx, box, o) {
+    var X = function (v) { return box.x + (v - o.x0) / (o.x1 - o.x0) * box.w; };
+    var Y = function (v) { return box.y + box.h - (v - o.y0) / (o.y1 - o.y0) * box.h; };
+    ctx.save();
+    ctx.strokeStyle = cssVar("--grid"); ctx.lineWidth = 1; ctx.fillStyle = cssVar("--ink-3");
+    ctx.font = "14px " + cssVar("--f-body");
+    ctx.textAlign = "right"; ctx.textBaseline = "middle";
+    (o.yTicks || []).forEach(function (v) {
+      ctx.beginPath(); ctx.moveTo(box.x, Y(v)); ctx.lineTo(box.x + box.w, Y(v)); ctx.stroke();
+      ctx.fillText(o.fy ? o.fy(v) : String(v), box.x - 8, Y(v));
+    });
+    ctx.textAlign = "center"; ctx.textBaseline = "top";
+    (o.xTicks || []).forEach(function (v) {
+      if (o.xGrid) { ctx.beginPath(); ctx.moveTo(X(v), box.y); ctx.lineTo(X(v), box.y + box.h); ctx.stroke(); }
+      if (!o.noXLabels) ctx.fillText(o.fx ? o.fx(v) : String(v), X(v), box.y + box.h + 6);
+    });
+    ctx.strokeStyle = cssVar("--ink-3"); ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(box.x, box.y); ctx.lineTo(box.x, box.y + box.h); ctx.lineTo(box.x + box.w, box.y + box.h); ctx.stroke();
+    ctx.fillStyle = cssVar("--ink-2"); ctx.font = "600 14px " + cssVar("--f-body");
+    if (o.yLabel) { ctx.textAlign = "left"; ctx.textBaseline = "bottom"; ctx.fillText(o.yLabel, box.x + 6, box.y - 4); }
+    if (o.xLabel) { ctx.textAlign = "right"; ctx.textBaseline = "top"; ctx.fillText(o.xLabel, box.x + box.w, box.y + box.h + 24); }
+    ctx.restore();
+    return { X: X, Y: Y };
+  }
+  function line(ctx, pts, color, width, dash) {
+    ctx.save(); ctx.strokeStyle = color; ctx.lineWidth = width || 2.5; if (dash) ctx.setLineDash(dash);
+    ctx.beginPath(); pts.forEach(function (p, i) { if (i) ctx.lineTo(p[0], p[1]); else ctx.moveTo(p[0], p[1]); }); ctx.stroke(); ctx.restore();
+  }
+  function ticks(max, n) {
+    var raw = max / (n || 5), mag = Math.pow(10, Math.floor(Math.log10(raw))), st = mag;
+    [1, 2, 2.5, 5, 10].some(function (m) { st = m * mag; return st >= raw; });
+    var out = [0]; while (out[out.length - 1] < max - 1e-9) out.push(+(out[out.length - 1] + st).toFixed(6)); return out;
+  }
+  function bindRange(id, fmt, cb) {
+    var el = $(id), out = $(id + "-o");
+    function upd() { if (out) out.textContent = fmt ? fmt(+el.value) : el.value; cb(); }
+    el.addEventListener("input", upd);
+    return { el: el, get v() { return +el.value; }, init: function () { if (out) out.textContent = fmt ? fmt(+el.value) : el.value; } };
+  }
+  function seg(id, attr, cb) {
+    var g = $(id);
+    g.addEventListener("click", function (e) {
+      var b = e.target.closest("button"); if (!b) return;
+      g.querySelectorAll("button").forEach(function (x) { x.setAttribute("aria-pressed", String(x === b)); });
+      cb(b.dataset[attr]);
+    });
+  }
+
+  /* ---------------- Закон Літтла ---------------- */
+  (function () {
+    var l, w;
+    function upd() { $("lt-r").textContent = fmtNum(l.v * w.v / 1000, 1); }
+    l = bindRange("lt-l", null, upd); w = bindRange("lt-w", null, upd);
+    l.init(); w.init(); upd();
+  })();
+
+  /* ---------------- Симулятор 1. USL / Амдал ---------------- */
+  (function () {
+    var cv = $("usl-c"), a, b, n;
+    var NMAX = 64;
+    function C(N, al, be) { return N / (1 + al * (N - 1) + be * N * (N - 1)); }
+    function draw() {
+      var al = a.v, be = b.v, N = n.v, s = setup(cv), ctx = s.ctx;
+      var nStar = be > 0 ? Math.sqrt((1 - al) / be) : Infinity;
+      var peak = 0, am = 0;
+      for (var i = 1; i <= NMAX; i++) { peak = Math.max(peak, C(i, al, be)); am = Math.max(am, C(i, al, 0)); }
+      var yMax = Math.max(4, Math.max(peak, am) * 1.15);
+      var yt = ticks(yMax, 5); yMax = yt[yt.length - 1];
+      var box = { x: 64, y: 30, w: s.w - 90, h: s.h - 80 };
+      var P = panel(ctx, box, { x0: 1, x1: NMAX, y0: 0, y1: yMax, yTicks: yt, xTicks: [1, 8, 16, 24, 32, 40, 48, 56, 64], xGrid: true, yLabel: "C(N), у разах відносно однієї репліки", xLabel: "N, реплік" });
+      ctx.save(); ctx.beginPath(); ctx.rect(box.x, box.y, box.w, box.h); ctx.clip();
+      line(ctx, [[P.X(1), P.Y(1)], [P.X(NMAX), P.Y(NMAX)]], cssVar("--ink-3"), 2, [3, 5]);
+      var pa = [], pu = [];
+      for (var k = 1; k <= NMAX; k += 0.25) { pa.push([P.X(k), P.Y(C(k, al, 0))]); pu.push([P.X(k), P.Y(C(k, al, be))]); }
+      line(ctx, pa, cssVar("--s2"), 2.5, [8, 6]);
+      line(ctx, pu, cssVar("--s1"), 3.5);
+      ctx.restore();
+      // вибране N
+      ctx.strokeStyle = cssVar("--ink"); ctx.lineWidth = 1.5; ctx.setLineDash([2, 4]);
+      ctx.beginPath(); ctx.moveTo(P.X(N), box.y); ctx.lineTo(P.X(N), box.y + box.h); ctx.stroke(); ctx.setLineDash([]);
+      ctx.fillStyle = cssVar("--ink"); ctx.beginPath(); ctx.arc(P.X(N), P.Y(C(N, al, be)), 6, 0, 7); ctx.fill();
+      if (nStar <= NMAX && nStar >= 1) {
+        var px = P.X(nStar), py = P.Y(C(nStar, al, be));
+        ctx.strokeStyle = cssVar("--s1"); ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(px, py, 10, 0, 7); ctx.stroke();
+        ctx.fillStyle = cssVar("--s1"); ctx.font = "700 15px " + cssVar("--f-body"); ctx.textAlign = "center"; ctx.textBaseline = "bottom";
+        ctx.fillText("N* ≈ " + fmtNum(nStar, 1), px, py - 14);
+      }
+      var cN = C(N, al, be), eff = cN / N * 100;
+      var rd = "<span>C(" + N + ") = <b>" + fmtNum(cN, 2) + "×</b></span>" +
+        "<span>ефективність на репліку <b" + (eff < 50 ? ' class="bad"' : "") + ">" + fmtNum(eff, 0) + " %</b></span>" +
+        "<span>пік N* = <b>" + (isFinite(nStar) ? fmtNum(nStar, 1) + "</b>, C(N*) = <b>" + fmtNum(C(nStar, al, be), 2) + "×" : "немає (β = 0)") + "</b></span>" +
+        "<span>стеля Амдала 1/α = <b>" + (al > 0 ? fmtNum(1 / al, 1) + "×" : "∞") + "</b></span>";
+      if (isFinite(nStar) && N > nStar) rd += '<span class="bad">N більше за N*: кожна нова репліка зменшує пропускну здатність</span>';
+      $("usl-r").innerHTML = rd;
+    }
+    a = bindRange("usl-a", function (v) { return v.toFixed(3); }, draw);
+    b = bindRange("usl-b", function (v) { return v.toFixed(4); }, draw);
+    n = bindRange("usl-n", null, draw);
+    a.init(); b.init(); n.init(); onRedraw(draw); draw();
+  })();
+
+  /* ---------------- Симулятор 2. CFS-квота і throttling ---------------- */
+  (function () {
+    var cv = $("cfs-c-v"), q, p, t, c, r, jvm = $("cfs-jvm");
+    var HOST = 8, DUR = 2000, GC_EVERY = 250;
+    function simulate() {
+      var quota = q.v, period = p.v, cost = c.v, rps = r.v;
+      var avail = jvm.checked ? HOST : Math.max(1, Math.ceil(quota / period));
+      var pool = jvm.checked ? HOST : t.v;
+      var par = Math.min(pool, HOST);
+      var gcThreads = avail;
+      var rnd = mulberry32(42), arrivals = [], at = 0;
+      while (true) { at += -Math.log(1 - rnd()) * 1000 / rps; if (at >= DUR) break; arrivals.push(at); }
+      var queue = [], running = [], busy = new Float32Array(DUR), thr = new Uint8Array(DUR), done = [];
+      var qLeft = 0, ai = 0, gcLeft = 0, used = 0, periods = 0, thrPeriods = 0, thrMs = 0, longest = 0, curStall = 0, thrThis = false;
+      for (var ms = 0; ms < DUR; ms++) {
+        if (ms % period === 0) { if (thrThis) thrPeriods++; periods++; qLeft = quota; thrThis = false; }
+        if (ms > 0 && ms % GC_EVERY === 0) gcLeft += 10 + (gcThreads - 1); // робота GC + накладні витрати на кожен потік
+        while (ai < arrivals.length && arrivals[ai] < ms + 1) { queue.push({ arr: arrivals[ai], rem: cost }); ai++; }
+        while (running.length < par && queue.length) running.push(queue.shift());
+        if (qLeft <= 1e-9) { thr[ms] = 1; thrMs++; thrThis = true; curStall++; longest = Math.max(longest, curStall); continue; }
+        curStall = 0;
+        if (gcLeft > 0) { // stop-the-world: GC-потоки, застосунок чекає
+          var g = Math.min(gcThreads, HOST, qLeft, gcLeft);
+          gcLeft -= g; qLeft -= g; used += g; busy[ms] = Math.min(gcThreads, HOST);
+          continue;
+        }
+        var act = running.length; if (!act) continue;
+        var share = Math.min(1, qLeft / act);
+        for (var i = 0; i < act; i++) running[i].rem -= share;
+        qLeft -= share * act; used += share * act; busy[ms] = act * share;
+        if (qLeft <= 1e-9) thrThis = true;
+        for (var j = running.length - 1; j >= 0; j--) if (running[j].rem <= 1e-9) { done.push({ t: ms + 1, lat: ms + 1 - running[j].arr }); running.splice(j, 1); }
+      }
+      if (thrThis) thrPeriods++;
+      return { avail: avail, pool: pool, busy: busy, thr: thr, done: done, backlog: queue.length + running.length, periods: periods, thrPeriods: thrPeriods, thrMs: thrMs, longest: longest, used: used, quota: quota, period: period, cost: cost, rps: rps };
+    }
+    function draw() {
+      t.el.disabled = jvm.checked;
+      var R = simulate(), s = setup(cv), ctx = s.ctx;
+      $("cfs-t-o").textContent = jvm.checked ? "8 (від JVM)" : String(t.v);
+      var bx = 64, bw = s.w - 90, laneH = Math.round(s.h * 0.32);
+      var top = { x: bx, y: 30, w: bw, h: laneH };
+      var P1 = panel(ctx, top, { x0: 0, x1: DUR, y0: 0, y1: HOST, yTicks: [0, 2, 4, 6, 8], xTicks: ticks(DUR, 10), noXLabels: true, yLabel: "потоків на CPU" });
+      ctx.fillStyle = cssVar("--warn"); ctx.globalAlpha = 0.28;
+      for (var ms = 0; ms < DUR; ms++) if (R.thr[ms]) ctx.fillRect(P1.X(ms), top.y, Math.max(1, bw / DUR), top.h);
+      ctx.globalAlpha = 1; ctx.fillStyle = cssVar("--s1");
+      for (ms = 0; ms < DUR; ms++) if (R.busy[ms] > 0) { var y = P1.Y(R.busy[ms]); ctx.fillRect(P1.X(ms), y, Math.max(1, bw / DUR), top.y + top.h - y); }
+      ctx.strokeStyle = cssVar("--ink-3"); ctx.globalAlpha = 0.5; ctx.setLineDash([2, 4]);
+      for (var pb = R.period; pb < DUR; pb += R.period) { ctx.beginPath(); ctx.moveTo(P1.X(pb), top.y); ctx.lineTo(P1.X(pb), top.y + top.h); ctx.stroke(); }
+      ctx.setLineDash([]); ctx.globalAlpha = 1;
+      // ліміт як «ядер у середньому»
+      var lim = R.quota / R.period;
+      if (lim <= HOST) line(ctx, [[top.x, P1.Y(lim)], [top.x + top.w, P1.Y(lim)]], cssVar("--warn"), 1.5, [6, 4]);
+
+      var lats = R.done.map(function (d) { return d.lat; });
+      var lMax = Math.max(R.cost * 3, 50, pct(lats, 100) * 1.1);
+      var yt = ticks(lMax, 4); lMax = yt[yt.length - 1];
+      var bot = { x: bx, y: top.y + top.h + 50, w: bw, h: s.h - (top.y + top.h + 50) - 50 };
+      var P2 = panel(ctx, bot, { x0: 0, x1: DUR, y0: 0, y1: lMax, yTicks: yt, xTicks: ticks(DUR, 10), fx: function (v) { return v + ""; }, yLabel: "затримка запиту, мс", xLabel: "час, мс" });
+      line(ctx, [[bot.x, P2.Y(R.cost)], [bot.x + bot.w, P2.Y(R.cost)]], cssVar("--ink-3"), 1.5, [4, 4]);
+      ctx.fillStyle = cssVar("--s2");
+      R.done.forEach(function (d) { ctx.beginPath(); ctx.arc(P2.X(d.t), P2.Y(d.lat), 3.5, 0, 7); ctx.fill(); });
+
+      var p50 = pct(lats, 50), p95 = pct(lats, 95), demand = R.cost * R.rps / 1000;
+      $("cfs-rd").innerHTML =
+        "<span>availableProcessors <b>" + R.avail + "</b></span>" +
+        "<span>ліміт <b>" + fmtNum(lim, 2) + " CPU</b>, попит <b" + (demand > lim ? ' class="bad"' : "") + ">" + fmtNum(demand, 2) + " CPU</b></span>" +
+        "<span>nr_throttled / nr_periods <b" + (R.thrPeriods ? ' class="bad"' : "") + ">" + R.thrPeriods + " / " + R.periods + "</b></span>" +
+        "<span>throttled <b>" + R.thrMs + " мс</b>, найдовша зупинка <b>" + R.longest + " мс</b></span>" +
+        "<span>p50 <b>" + fmtNum(p50, 0) + " мс</b>, p95 <b" + (p95 > 2 * R.cost ? ' class="bad"' : "") + ">" + fmtNum(p95, 0) + " мс</b></span>" +
+        (R.backlog ? '<span class="bad">не встигли обробити: ' + R.backlog + "</span>" : "");
+    }
+    q = bindRange("cfs-q", null, draw); p = bindRange("cfs-p", null, draw); t = bindRange("cfs-t", null, draw);
+    c = bindRange("cfs-c", null, draw); r = bindRange("cfs-r", null, draw);
+    jvm.addEventListener("change", draw);
+    [q, p, t, c, r].forEach(function (x) { x.init(); });
+    onRedraw(draw); draw();
+  })();
+
+  /* ---------------- Симулятор 3. Sticky vs stateless ---------------- */
+  (function () {
+    var names = ["A", "B", "C"], S;
+    function reset() {
+      S = { mode: S ? S.mode : "rr", inst: names.map(function (n) { return { name: n, alive: true, mem: [] }; }), db: [], rr: 0, pin: null, last: null, added: 0, seen: 0, log: [] };
+    }
+    function alive() { return S.inst.filter(function (i) { return i.alive; }); }
+    function log(msg, bad) { S.log.unshift({ msg: msg, bad: bad }); if (S.log.length > 40) S.log.pop(); }
+    function route() {
+      var al = alive(); if (!al.length) return null;
+      if (S.mode === "sticky") {
+        if (S.pin && S.pin.alive) return S.pin;
+        var moved = S.pin !== null;
+        S.pin = al[S.rr++ % al.length];
+        if (moved) log("сесію перенесено на " + S.pin.name + ": cookie вказує на мертву репліку", true);
+        return S.pin;
+      }
+      var i = S.inst[S.rr++ % 3];
+      while (!i.alive) i = S.inst[S.rr++ % 3];
+      return i;
+    }
+    function request(add) {
+      var inst = route();
+      if (!inst) { log("503: немає живих реплік", true); render(); return; }
+      if (add) S.added++;
+      var cart = S.mode === "store" ? S.db : inst.mem;
+      if (add) cart.push(S.added);
+      S.seen = cart.length; S.last = inst;
+      var bad = S.seen < S.added;
+      log((add ? "POST товар #" + S.added : "GET кошик") + " → " + inst.name + ": у відповіді " + S.seen + " з " + S.added, bad);
+      render();
+    }
+    function kill() {
+      var v = S.mode === "sticky" ? S.pin : S.last;
+      if (!v || !v.alive) { v = alive()[0]; }
+      if (!v) return;
+      v.alive = false; var lost = v.mem.length; v.mem = [];
+      log("репліку " + v.name + " зупинено" + (S.mode !== "store" && lost ? ", з пам'яттю зникло товарів: " + lost : ""), S.mode !== "store" && lost > 0);
+      render();
+    }
+    function render() {
+      var box = $("st-insts"); box.innerHTML = "";
+      S.inst.forEach(function (i) {
+        var d = document.createElement("div");
+        d.className = "inst" + (i.alive ? "" : " dead") + (S.last === i && i.alive ? " hit" : "") + (S.mode === "sticky" && S.pin === i && i.alive ? " pinned" : "");
+        d.innerHTML = "<h4>репліка " + i.name + "</h4><div>у пам'яті:</div><div class=\"items\">" +
+          (S.mode === "store" ? "<em>нічого (stateless)</em>" : i.mem.map(function (x) { return "<span>" + x + "</span>"; }).join("")) + "</div>";
+        box.appendChild(d);
+      });
+      var st = $("st-store"); st.classList.toggle("off", S.mode !== "store");
+      st.querySelector(".items").innerHTML = S.mode === "store" ? S.db.map(function (x) { return "<span>" + x + "</span>"; }).join("") : "<em>не використовується</em>";
+      var seen = $("st-seen"); seen.textContent = S.seen + " / " + S.added; seen.classList.toggle("bad", S.seen < S.added);
+      $("st-log").innerHTML = S.log.map(function (l) { return "<div" + (l.bad ? ' class="bad"' : "") + ">" + l.msg + "</div>"; }).join("");
+    }
+    seg("st-mode", "m", function (m) { S.mode = m; reset(); render(); });
+    $("st-add").addEventListener("click", function () { request(true); });
+    $("st-add5").addEventListener("click", function () { for (var i = 0; i < 5; i++) request(true); });
+    $("st-kill").addEventListener("click", kill);
+    $("st-revive").addEventListener("click", function () { S.inst.forEach(function (i) { if (!i.alive) { i.alive = true; i.mem = []; log("репліку " + i.name + " піднято з порожньою пам'яттю"); } }); render(); });
+    $("st-reset").addEventListener("click", function () { reset(); render(); });
+    // кнопка перегляду кошика
+    var view = document.createElement("button"); view.type = "button"; view.className = "btn"; view.textContent = "Переглянути кошик";
+    view.addEventListener("click", function () { request(false); });
+    $("st-add5").after(view);
+    reset(); render();
+  })();
+
+  /* ---------------- Симулятор 4. Алгоритми балансування ---------------- */
+  (function () {
+    var WORKERS = 2, MEAN = 20, WINDOW = 5000, USERS = 64, VNODES = 40, QCAP = 3000;
+    var alg = "rr", running = true, rnd = mulberry32(7), S;
+    var rps, slow, speed;
+    function fnv(s) {
+      var h = 0x811c9dc5; for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+      h ^= h >>> 16; h = Math.imul(h, 0x85ebca6b); h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35); h ^= h >>> 16; // фіналізатор murmur3
+      return h >>> 0;
+    }
+    var ring = [];
+    for (var b = 0; b < 4; b++) for (var v = 0; v < VNODES; v++) ring.push({ h: fnv("B" + (b + 1) + "#" + v), b: b });
+    ring.sort(function (x, y) { return x.h - y.h; });
+    function reset() {
+      S = { t: 0, rr: 0, dropped: 0, be: [0, 1, 2, 3].map(function (i) { return { i: i, active: [], queue: [], out: S ? S.be[i].out : false, lat: [], sent: 0 }; }) };
+    }
+    function load(x) { return x.active.length + x.queue.length; }
+    function pick(userKey) {
+      var pool = S.be.filter(function (x) { return !x.out; });
+      if (!pool.length) return null;
+      if (alg === "rr") { return pool[S.rr++ % pool.length]; }
+      if (alg === "lc") {
+        var m = Infinity, c = [];
+        pool.forEach(function (x) { var l = load(x); if (l < m) { m = l; c = [x]; } else if (l === m) c.push(x); });
+        return c[Math.floor(rnd() * c.length)];
+      }
+      if (alg === "p2c") {
+        if (pool.length === 1) return pool[0];
+        var i = Math.floor(rnd() * pool.length), j = Math.floor(rnd() * (pool.length - 1)); if (j >= i) j++;
+        var a = pool[i], bb = pool[j];
+        return load(a) < load(bb) ? a : load(bb) < load(a) ? bb : (rnd() < 0.5 ? a : bb);
+      }
+      var h = fnv("user" + userKey), k = 0;
+      while (k < ring.length && ring[k].h < h) k++;
+      for (var n = 0; n < ring.length; n++) { var e = ring[(k + n) % ring.length]; if (!S.be[e.b].out) return S.be[e.b]; }
+      return null;
+    }
+    function svc(x) { return -Math.log(1 - rnd()) * MEAN * (x.i === 2 ? slow.v : 1); }
+    function stepMs() {
+      var t = ++S.t;
+      S.be.forEach(function (x) {
+        for (var k = x.active.length - 1; k >= 0; k--) {
+          if (x.active[k].end <= t) { x.lat.push({ t: t, l: t - x.active[k].arr }); x.active.splice(k, 1); }
+        }
+        while (x.active.length < WORKERS && x.queue.length) { var arr = x.queue.shift(); x.active.push({ arr: arr, end: t + svc(x) }); }
+        while (x.lat.length && x.lat[0].t < t - WINDOW) x.lat.shift();
+      });
+      var lam = rps.v / 1000, n = 0;
+      // пуассонівський потік: кількість надходжень за 1 мс
+      var L = Math.exp(-lam), pp = rnd(); while (pp > L) { n++; pp *= rnd(); }
+      for (var a = 0; a < n; a++) {
+        var x = pick(Math.floor(rnd() * USERS));
+        if (!x) { S.dropped++; continue; }
+        x.sent++;
+        if (x.active.length < WORKERS) x.active.push({ arr: t, end: t + svc(x) });
+        else if (x.queue.length < QCAP) x.queue.push(t); else S.dropped++;
+      }
+    }
+    var beBox = $("lb-be"), cards;
+    S = null;
+    reset();
+    cards = S.be.map(function (x) {
+      var d = document.createElement("div"); d.className = "be";
+      d.innerHTML = "<h4><span>B" + (x.i + 1) + "</span><span class=\"tag\"></span></h4><div class=\"q\"></div><dl>" +
+        "<dt>в обробці</dt><dd data-k=\"a\"></dd><dt>у черзі</dt><dd data-k=\"q\"></dd><dt>частка запитів</dt><dd data-k=\"s\"></dd><dt>p95</dt><dd data-k=\"p\"></dd></dl>";
+      beBox.appendChild(d); return d;
+    });
+    function render() {
+      var all = [], sent = S.be.reduce(function (s, x) { return s + x.sent; }, 0) || 1;
+      S.be.forEach(function (x, i) {
+        var d = cards[i];
+        d.classList.toggle("slow", i === 2 && slow.v > 1); d.classList.toggle("out", x.out);
+        d.querySelector(".tag").textContent = x.out ? "поза пулом" : (i === 2 && slow.v > 1 ? "×" + slow.v + " повільніший" : "");
+        var html = "", shown = 0;
+        for (var a = 0; a < x.active.length; a++, shown++) html += "<i></i>";
+        for (var q = 0; q < x.queue.length && shown < 18; q++, shown++) html += '<i class="wait"></i>';
+        d.querySelector(".q").innerHTML = html;
+        var lat = x.lat.map(function (o) { return o.l; }); all = all.concat(lat);
+        d.querySelector('[data-k="a"]').textContent = x.active.length;
+        d.querySelector('[data-k="q"]').textContent = x.queue.length + (x.queue.length > 16 ? "!" : "");
+        d.querySelector('[data-k="s"]').textContent = fmtNum(x.sent / sent * 100, 0) + " %";
+        d.querySelector('[data-k="p"]').textContent = lat.length ? fmtNum(pct(lat, 95), 0) + " мс" : "—";
+      });
+      var p95 = pct(all, 95);
+      $("lb-rd").innerHTML = "<span>час симуляції <b>" + fmtNum(S.t / 1000, 1) + " с</b></span>" +
+        "<span>p50 <b>" + fmtNum(pct(all, 50), 0) + " мс</b></span>" +
+        "<span>p95 <b" + (p95 > 100 ? ' class="bad"' : "") + ">" + fmtNum(p95, 0) + " мс</b></span>" +
+        "<span>p99 <b>" + fmtNum(pct(all, 99), 0) + " мс</b></span>" +
+        "<span>завершено за 5 с <b>" + all.length + "</b></span>" +
+        (S.dropped ? '<span class="bad">відкинуто: ' + S.dropped + "</span>" : "");
+    }
+    rps = bindRange("lb-rps", null, function () {}); slow = bindRange("lb-slow", function (v) { return v + "×"; }, render);
+    speed = bindRange("lb-speed", function (v) { return v + "×"; }, function () {});
+    rps.init(); slow.init(); speed.init();
+    seg("lb-alg", "a", function (a) { alg = a; reset(); render(); });
+    $("lb-run").addEventListener("click", function () { running = !running; this.textContent = running ? "Пауза" : "Продовжити"; });
+    $("lb-reset").addEventListener("click", function () { reset(); render(); });
+    $("lb-out").addEventListener("click", function () {
+      var x = S.be[2]; x.out = !x.out; this.textContent = x.out ? "Повернути B3 у пул" : "Вивести B3 з пулу"; render();
+    });
+    var visible = false, last = 0, lastRender = 0;
+    if ("IntersectionObserver" in window) new IntersectionObserver(function (es) { visible = es[0].isIntersecting; }, { rootMargin: "100px" }).observe($("sim-lb"));
+    else visible = true;
+    function frame(ts) {
+      var dt = last ? Math.min(50, ts - last) : 16; last = ts;
+      if (running && visible) {
+        var n = Math.round(dt * speed.v); for (var i = 0; i < n; i++) stepMs();
+        if (ts - lastRender > 100) { render(); lastRender = ts; }
+      }
+      requestAnimationFrame(frame);
+    }
+    render(); requestAnimationFrame(frame);
+  })();
+
+  /* ---------------- Симулятор 5. HPA ---------------- */
+  (function () {
+    var cv = $("hpa-c"), prof = "step";
+    var DUR = 1500, SYNC = 15, REQ = 0.5, LIM = 1.0, WARM = 60, METRIC_WIN = 15;
+    var tgt, mn, mx, upW, dnW, tol, st, jit;
+    function demand(t) {
+      var base = 0.4;
+      if (prof === "step") return t >= 120 && t < 900 ? 2.4 : base;
+      if (prof === "spike") return t >= 300 && t < 390 ? 4.0 : base;
+      if (prof === "ramp") { if (t < 60) return base; if (t < 660) return base + (3.0 - base) * (t - 60) / 600; if (t < 1260) return 3.0 - (3.0 - base) * (t - 660) / 600; return base; }
+      if (t >= 60 && t < 1260) return Math.floor((t - 60) / 150) % 2 === 0 ? 2.0 : 0.8;
+      return base;
+    }
+    function simulate() {
+      var target = tgt.v / 100, tolerance = tol.v, minR = mn.v, maxR = Math.max(mx.v, minR);
+      var pods = [], rec = [], out = { D: [], served: [], desired: [], ready: [], util: [], events: 0, overload: 0, podSec: 0, maxRep: 0 };
+      for (var i = 0; i < minR; i++) pods.push({ readyAt: -1000 });
+      var hist = [];
+      for (var t = 0; t < DUR; t++) {
+        var D = demand(t);
+        var ready = pods.filter(function (p) { return p.readyAt <= t; });
+        var R = ready.length, served = 0, uSum = 0;
+        ready.forEach(function (p) {
+          var age = t - p.readyAt, warm = Math.max(0, 1 - age / WARM), k = 1 + jit.v * warm;
+          var use = Math.min(LIM, (D / R) * k);
+          served += use / k; uSum += use / REQ;
+        });
+        var util = R ? uSum / R : 0;
+        hist.push(R ? util : NaN); if (hist.length > METRIC_WIN) hist.shift();
+        out.D.push(D); out.served.push(served); out.ready.push(R); out.desired.push(pods.length);
+        if (D - served > 0.05 * D + 1e-9) out.overload++;
+        out.podSec += pods.length; out.maxRep = Math.max(out.maxRep, pods.length);
+        var vals = hist.filter(function (x) { return !isNaN(x); });
+        var metric = vals.length ? vals.reduce(function (a, b) { return a + b; }, 0) / vals.length : 0;
+        out.util.push(R ? metric * 100 : NaN);
+
+        if (t > 0 && t % SYNC === 0 && R > 0) {
+          var cur = pods.length, U = cur - R, ratio = metric / target, raw;
+          if (Math.abs(ratio - 1) <= tolerance) raw = cur;
+          else if (U === 0 || ratio < 1) raw = Math.ceil(ratio * R);
+          else {
+            // scale up з неготовими подами: вони рахуються з нульовим завантаженням
+            var nr = metric * R / (R + U) / target;
+            if (Math.abs(nr - 1) <= tolerance || nr < 1) raw = cur;
+            else { raw = Math.ceil(nr * (R + U)); if (raw < cur) raw = cur; }
+          }
+          // стабілізація: up — мінімум за вікном, down — максимум за вікном
+          var upRec = raw, dnRec = raw;
+          rec.forEach(function (r) {
+            if (r.t > t - upW.v) upRec = Math.min(upRec, r.v);
+            if (r.t > t - dnW.v) dnRec = Math.max(dnRec, r.v);
+          });
+          var stab = cur; if (stab < upRec) stab = upRec; if (stab > dnRec) stab = dnRec;
+          rec.push({ t: t, v: raw }); rec = rec.filter(function (r) { return r.t > t - Math.max(upW.v, dnW.v, SYNC); });
+          // типові політики: вгору max(+100 %, +4) за 15 с, вниз до −100 % за 15 с; потім min/max
+          var upLim = Math.max(cur * 2, cur + 4), desired = clamp(Math.min(stab, upLim), minR, maxR);
+          if (desired !== cur) out.events++;
+          if (desired > cur) for (var a = cur; a < desired; a++) pods.push({ readyAt: t + st.v });
+          else if (desired < cur) {
+            // ReplicaSet спершу видаляє неготові, потім найновіші
+            pods.sort(function (x, y) { var xr = x.readyAt <= t, yr = y.readyAt <= t; if (xr !== yr) return xr ? -1 : 1; return x.readyAt - y.readyAt; });
+            pods.length = desired;
+          }
+        }
+      }
+      return out;
+    }
+    function draw() {
+      var R = simulate(), s = setup(cv), ctx = s.ctx;
+      var bx = 64, bw = s.w - 90, gap = 34, top = 30, H = s.h - top - 50 - 2 * gap, h1 = H * 0.32, h2 = H * 0.34, h3 = H * 0.34;
+      var X0 = 0, X1 = DUR, xt = []; for (var m = 0; m <= DUR; m += 120) xt.push(m);
+      var fx = function (v) { return (v / 60) + " хв"; };
+      var dMax = Math.max.apply(null, R.D) * 1.15, yt1 = ticks(dMax, 3);
+      var b1 = { x: bx, y: top, w: bw, h: h1 };
+      var P1 = panel(ctx, b1, { x0: X0, x1: X1, y0: 0, y1: yt1[yt1.length - 1], yTicks: yt1, xTicks: xt, xGrid: true, noXLabels: true, yLabel: "CPU, ядра: попит і обслужено" });
+      ctx.save(); ctx.globalAlpha = 0.25; ctx.fillStyle = cssVar("--s3"); ctx.beginPath(); ctx.moveTo(P1.X(0), P1.Y(0));
+      R.served.forEach(function (v, t) { ctx.lineTo(P1.X(t), P1.Y(v)); }); ctx.lineTo(P1.X(DUR - 1), P1.Y(0)); ctx.closePath(); ctx.fill(); ctx.restore();
+      line(ctx, R.served.map(function (v, t) { return [P1.X(t), P1.Y(v)]; }), cssVar("--s3"), 2.5);
+      line(ctx, R.D.map(function (v, t) { return [P1.X(t), P1.Y(v)]; }), cssVar("--ink-3"), 2, [6, 4]);
+
+      var rMax = Math.max(mx.v, 4) + 1, yt2 = ticks(rMax, 4);
+      var b2 = { x: bx, y: b1.y + h1 + gap, w: bw, h: h2 };
+      var P2 = panel(ctx, b2, { x0: X0, x1: X1, y0: 0, y1: yt2[yt2.length - 1], yTicks: yt2, xTicks: xt, xGrid: true, noXLabels: true, yLabel: "репліки: бажані і готові" });
+      function steps(arr, P) { var pts = []; arr.forEach(function (v, t) { if (t) pts.push([P.X(t), P.Y(arr[t - 1])]); pts.push([P.X(t), P.Y(v)]); }); return pts; }
+      line(ctx, [[P2.X(0), P2.Y(mx.v)], [P2.X(DUR), P2.Y(mx.v)]], cssVar("--ink-3"), 1, [2, 4]);
+      line(ctx, steps(R.ready, P2), cssVar("--s5"), 3);
+      line(ctx, steps(R.desired, P2), cssVar("--s1"), 2.5);
+
+      var b3 = { x: bx, y: b2.y + h2 + gap, w: bw, h: h3 };
+      var P3 = panel(ctx, b3, { x0: X0, x1: X1, y0: 0, y1: 200, yTicks: [0, 50, 100, 150, 200], xTicks: xt, xGrid: true, fx: fx, fy: function (v) { return v + " %"; }, yLabel: "завантаження CPU, % від requests (середнє за 15 с)", xLabel: "час" });
+      var T = tgt.v, lo = T * (1 - tol.v), hi = T * (1 + tol.v);
+      ctx.save(); ctx.fillStyle = cssVar("--warn"); ctx.globalAlpha = 0.12; ctx.fillRect(b3.x, P3.Y(Math.min(hi, 200)), b3.w, P3.Y(lo) - P3.Y(Math.min(hi, 200))); ctx.restore();
+      line(ctx, [[b3.x, P3.Y(T)], [b3.x + b3.w, P3.Y(T)]], cssVar("--warn"), 2, [8, 5]);
+      var up = [];
+      R.util.forEach(function (v, t) { if (!isNaN(v)) up.push([P3.X(t), P3.Y(Math.min(v, 200))]); });
+      line(ctx, up, cssVar("--s2"), 2.5);
+
+      $("hpa-rd").innerHTML =
+        "<span>макс. реплік <b>" + R.maxRep + "</b></span>" +
+        "<span>змін кількості <b>" + R.events + "</b></span>" +
+        "<span>секунд з недообслуговуванням &gt;5 % <b" + (R.overload > 60 ? ' class="bad"' : "") + ">" + R.overload + "</b></span>" +
+        "<span>вартість <b>" + fmtNum(R.podSec / 60, 0) + " под·хв</b></span>";
+    }
+    tgt = bindRange("hpa-t", function (v) { return v + " %"; }, draw);
+    mn = bindRange("hpa-min", null, draw); mx = bindRange("hpa-max", null, draw);
+    upW = bindRange("hpa-up", null, draw); dnW = bindRange("hpa-down", null, draw);
+    tol = bindRange("hpa-tol", function (v) { return v.toFixed(2); }, draw);
+    st = bindRange("hpa-st", null, draw); jit = bindRange("hpa-jit", function (v) { return "+" + Math.round(v * 100) + " %"; }, draw);
+    [tgt, mn, mx, upW, dnW, tol, st, jit].forEach(function (x) { x.init(); });
+    seg("hpa-prof", "p", function (p) { prof = p; draw(); });
+    onRedraw(draw); draw();
+  })();
+
+  /* ---------------- Пули з'єднань ---------------- */
+  (function () {
+    var c, k, p, m, RESERVED = 3;
+    function upd() {
+      var need = (c.v + k.v) * p.v, avail = m.v - RESERVED, ok = need <= avail;
+      $("pl-r").innerHTML = "<span>на піку: (" + c.v + " + " + k.v + ") × " + p.v + " = <b" + (ok ? "" : ' class="bad"') + ">" + need + "</b> з'єднань</span>" +
+        "<span>доступно: " + m.v + " − " + RESERVED + " = <b>" + avail + "</b></span>" +
+        (ok ? "<span>запас <b>" + (avail - need) + "</b></span>" : '<span class="bad">перевищення на ' + (need - avail) + ": нові репліки падатимуть на старті або чекатимуть з'єднання до таймауту Hikari</span>");
+    }
+    c = bindRange("pl-c", null, upd); k = bindRange("pl-k", null, upd); p = bindRange("pl-p", null, upd); m = bindRange("pl-m", null, upd);
+    [c, k, p, m].forEach(function (x) { x.init(); }); upd();
+  })();
+
+  applyTheme(store.get("msa-theme", "light"));
+  renderTimer();
+})();
+
+</script>
+</body>
+</html>

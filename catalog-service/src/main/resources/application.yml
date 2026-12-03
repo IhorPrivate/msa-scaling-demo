@@ -1,0 +1,22 @@
+server:
+  port: 8080 # the same port in every container; IDE run: --server.port=8081
+
+spring:
+  application:
+    name: catalog-service
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:5432/scaleshop
+    username: catalog_svc
+    password: catalog_svc
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:10}
+  flyway:
+    schemas: catalog
+    default-schema: catalog
+    create-schemas: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

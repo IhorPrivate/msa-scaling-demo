@@ -1,0 +1,93 @@
+@import '../mixins.less';
+
+.products {
+  .panel();
+
+  &__head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: @space * 2;
+  }
+
+  &__title {
+    .panel-title();
+  }
+
+  &__grid {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    gap: @space * 2;
+  }
+}
+
+.product {
+  display: grid;
+  gap: @space;
+  align-content: start;
+  padding: @space * 2;
+  border: 1px solid @color-border;
+  border-radius: @radius;
+  background: @color-sunken;
+
+  &__name {
+    font-size: @font-size-h3;
+    font-weight: 600;
+    line-height: 1.25;
+  }
+
+  &__sku {
+    .identifier();
+    color: @color-muted;
+  }
+
+  &__price {
+    font-size: @font-size-h3;
+    font-weight: 650;
+    .numbers();
+  }
+
+  &__stock {
+    font-size: @font-size-small;
+    color: @color-muted;
+
+    &--out {
+      color: @color-error;
+    }
+  }
+
+  &__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: @space;
+    margin-top: @space * 0.5;
+  }
+
+  &__quote {
+    display: grid;
+    gap: 2px;
+    padding: @space @space * 1.5;
+    border-left: 4px solid @color-accent;
+    background: @color-surface;
+    font-size: @font-size-small;
+    .numbers();
+  }
+
+  &__quote-price {
+    font-size: @font-size-base;
+    font-weight: 650;
+  }
+
+  &__quote-meta {
+    color: @color-muted;
+  }
+
+  &__served {
+    .identifier();
+    color: @color-text;
+    overflow-wrap: anywhere;
+  }
+}

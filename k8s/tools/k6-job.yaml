@@ -1,0 +1,34 @@
+# Load generator inside the cluster. ConfigMap "k6-script" is created by scripts/kind-up.sh from load/quote.js.
+#   kubectl apply -f k8s/tools/k6-job.yaml
+#   kubectl -n scaleshop logs -f job/k6-quote
+#   kubectl -n scaleshop delete job k6-quote      # required before the next run
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: k6-quote
+  namespace: scaleshop
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 600
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: k6
+          image: grafana/k6
+          imagePullPolicy: IfNotPresent
+          args: ["run", "/scripts/quote.js"]
+          env:
+            - name: BASE_URL
+              value: http://edge.scaleshop.svc.cluster.local   # via the edge: it balances per request; k6 keeps connections open
+            - name: RATE
+              value: "20"
+            - name: DURATION
+              value: 240s   # long enough for new JVM pods to become Ready under load
+          volumeMounts:
+            - name: script
+              mountPath: /scripts
+      volumes:
+        - name: script
+          configMap:
+            name: k6-script

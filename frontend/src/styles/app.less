@@ -1,0 +1,130 @@
+@import './variables.less';
+@import './mixins.less';
+@import './components/header.less';
+@import './components/products.less';
+@import './components/cart.less';
+@import './components/probe.less';
+@import './components/histogram.less';
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  font-size: @font-size-base;
+}
+
+body {
+  margin: 0;
+  font-family: @font-base;
+  font-size: @font-size-base;
+  line-height: 1.45;
+  color: @color-text;
+  background: @color-bg;
+}
+
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+
+.app {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: @space * 2 @space * 3 @space * 4;
+
+  &__main {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) @side-width;
+    gap: @space * 3;
+    align-items: start;
+
+    @media (max-width: @breakpoint-narrow) {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  &__probe {
+    margin-top: @space * 3;
+  }
+}
+
+// Shared pieces used by several components.
+.button {
+  .button-base();
+
+  &--primary {
+    background: @color-accent;
+    color: #fff;
+
+    &:hover:not(:disabled) {
+      background: @color-accent-strong;
+    }
+  }
+
+  &--secondary {
+    background: @color-surface;
+    color: @color-accent;
+    border-color: @color-accent;
+
+    &:hover:not(:disabled) {
+      background: @color-sunken;
+    }
+  }
+
+  &--quiet {
+    background: transparent;
+    color: @color-muted;
+    border-color: @color-border;
+    padding: @space * 0.5 @space * 1.25;
+    font-size: @font-size-small;
+
+    &:hover:not(:disabled) {
+      color: @color-error;
+      border-color: @color-error;
+    }
+  }
+}
+
+.notice {
+  padding: @space @space * 1.5;
+  border-radius: @radius-small;
+  font-size: @font-size-small;
+
+  &--error {
+    color: @color-error;
+    background: @color-error-bg;
+    border-left: 4px solid @color-error;
+  }
+
+  &--muted {
+    color: @color-muted;
+  }
+}
+
+.field {
+  display: grid;
+  gap: @space * 0.5;
+  font-size: @font-size-small;
+  color: @color-muted;
+
+  input,
+  select {
+    .field();
+    width: 100%;
+    min-width: 0;
+  }
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

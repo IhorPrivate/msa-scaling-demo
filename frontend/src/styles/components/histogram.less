@@ -1,0 +1,90 @@
+@import '../mixins.less';
+
+// The lecture's key visual: one thick bar per instance, sized by share of requests.
+.histogram {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: @space * 1.25;
+
+  &__row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 170px;
+    gap: @space * 2;
+    align-items: center;
+  }
+
+  &__track {
+    position: relative;
+    height: 52px;
+    border-radius: @radius-small;
+    background: @color-sunken;
+    border: 1px solid @color-border;
+    overflow: hidden;
+  }
+
+  &__bar {
+    height: 100%;
+    min-width: 4px;
+    transition: width 0.35s ease-out;
+
+    @media (prefers-reduced-motion: reduce) {
+      transition: none;
+    }
+  }
+
+  // Name sits over the track, on a light plate so it stays readable over any bar width.
+  &__name {
+    position: absolute;
+    left: @space;
+    top: 50%;
+    transform: translateY(-50%);
+    max-width: calc(100% - @space * 2);
+    padding: 2px @space;
+    border-radius: @radius-small;
+    background: fade(#fff, 88%);
+    .identifier();
+    font-size: @font-size-small;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  &__figures {
+    display: grid;
+    grid-template-columns: 84px 1fr;
+    align-items: baseline;
+    gap: @space;
+    margin: 0;
+    .numbers();
+  }
+
+  &__percent {
+    text-align: right;
+    font-size: @font-size-figure;
+    font-weight: 700;
+    line-height: 1;
+  }
+
+  &__count {
+    font-size: @font-size-small;
+    color: @color-muted;
+  }
+
+  &__empty {
+    padding: @space * 3;
+    border: 2px dashed @color-border;
+    border-radius: @radius;
+    color: @color-muted;
+    text-align: center;
+  }
+
+  // Classes tone-1…tone-6, matching instanceTone() in utils/histogram.ts.
+  each(@tones, {
+    &__bar--tone-@{index} {
+      background: @value;
+    }
+  });
+}
+

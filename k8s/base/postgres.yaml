@@ -1,0 +1,54 @@
+# ConfigMap "postgres-init" is created by scripts/kind-up.sh from infra/postgres/init.sql.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgres
+  namespace: scaleshop
+  labels:
+    app: postgres
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: postgres
+  template:
+    metadata:
+      labels:
+        app: postgres
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:18-alpine
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: POSTGRES_PASSWORD
+              value: postgres
+            - name: POSTGRES_DB
+              value: scaleshop
+          ports:
+            - containerPort: 5432
+          volumeMounts:
+            - name: init
+              mountPath: /docker-entrypoint-initdb.d
+            - name: data
+              mountPath: /var/lib/postgresql
+      volumes:
+        - name: init
+          configMap:
+            name: postgres-init
+        - name: data
+          emptyDir: {} # demo only: data lives as long as the pod
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: scaleshop
+spec:
+  selector:
+    app: postgres
+  ports:
+    - port: 5432
+      targetPort: 5432

@@ -1,0 +1,12 @@
+.git
+.idea
+*.iml
+**/target
+frontend
+edge
+k8s
+kind
+load
+scripts
+infra
+README.md

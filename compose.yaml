@@ -1,0 +1,88 @@
+name: scaleshop
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: scaleshop
+    ports:
+      - "127.0.0.1:${PG_PORT:-5432}:5432"   # PG_PORT=5433 if a local PostgreSQL already uses 5432
+    volumes:
+      - pgdata:/var/lib/postgresql # PostgreSQL 18 images keep data in /var/lib/postgresql/18/docker
+      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d scaleshop"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  catalog-service:
+    image: scaleshop/catalog-service:dev
+    build:
+      context: .
+      dockerfile: catalog-service/Dockerfile
+    container_name: catalog-service
+    environment:
+      DB_HOST: postgres
+    ports:
+      - "8081:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck: &actuator-health
+      # The JRE image has no HTTP client, so the check talks to Actuator over bash's /dev/tcp.
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/8080 &&
+          printf 'GET /actuator/health HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3 &&
+          grep -q '"status":"UP"' <&3
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 20s
+
+  cart-service:
+    image: scaleshop/cart-service:dev
+    build:
+      context: .
+      dockerfile: cart-service/Dockerfile
+    container_name: cart-service
+    environment:
+      DB_HOST: postgres
+      CATALOG_BASE_URL: http://catalog-service:8080
+    ports:
+      - "8082:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck: *actuator-health
+
+  frontend:
+    image: scaleshop/frontend:dev
+    build:
+      context: ./frontend
+
+  edge:
+    image: scaleshop/edge:dev
+    build:
+      context: ./edge
+    environment:
+      FRONTEND_HOST: frontend
+      CATALOG_HOST: catalog-service
+      CART_HOST: cart-service
+    ports:
+      - "8080:80"
+    depends_on:
+      frontend:
+        condition: service_started
+      catalog-service:
+        condition: service_healthy
+      cart-service:
+        condition: service_healthy
+
+volumes:
+  pgdata:

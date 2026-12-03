@@ -1,0 +1,31 @@
+server:
+  port: 8080 # the same port in every container; IDE run: --server.port=8082
+
+spring:
+  application:
+    name: cart-service
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:5432/scaleshop
+    username: cart_svc
+    password: cart_svc
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:10}
+  http:
+    clients:
+      # timeouts of the auto-configured RestClient.Builder used by CatalogClient:
+      # a hung catalog replica must not hold cart threads forever
+      connect-timeout: 2s
+      read-timeout: 5s
+  flyway:
+    schemas: cart
+    default-schema: cart
+    create-schemas: true
+
+catalog:
+  base-url: ${CATALOG_BASE_URL:http://catalog-service:8080} # IDE run: --catalog.base-url=http://localhost:8081
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

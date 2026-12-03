@@ -1,0 +1,63 @@
+@import './variables.less';
+
+.focus-ring() {
+  &:focus-visible {
+    outline: 3px solid @color-focus;
+    outline-offset: 2px;
+  }
+}
+
+.panel() {
+  background: @color-surface;
+  border: 1px solid @color-border;
+  border-radius: @radius;
+  padding: @space * 3;
+}
+
+.panel-title() {
+  margin: 0 0 @space * 2;
+  font-size: @font-size-h2;
+  font-weight: 650;
+  line-height: 1.2;
+}
+
+.numbers() {
+  font-variant-numeric: tabular-nums;
+}
+
+.identifier() {
+  font-family: @font-mono;
+  font-size: 0.85em;
+}
+
+.button-base() {
+  font: inherit;
+  font-size: @font-size-base;
+  line-height: 1.2;
+  padding: @space * 1.25 @space * 2;
+  border-radius: @radius-small;
+  border: 2px solid transparent;
+  cursor: pointer;
+  .focus-ring();
+
+  &:disabled {
+    cursor: not-allowed;
+    opacity: 0.55;
+  }
+}
+
+.field() {
+  font: inherit;
+  font-size: @font-size-base;
+  padding: @space @space * 1.5;
+  border: 2px solid @color-border;
+  border-radius: @radius-small;
+  background: @color-surface;
+  color: @color-text;
+  .numbers();
+  .focus-ring();
+
+  &:focus-visible {
+    border-color: @color-accent;
+  }
+}

@@ -1,0 +1,44 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: edge
+  namespace: scaleshop
+  labels:
+    app: edge
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: edge
+  template:
+    metadata:
+      labels:
+        app: edge
+    spec:
+      containers:
+        - name: edge
+          image: scaleshop/edge:dev
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: FRONTEND_HOST
+              value: frontend.scaleshop.svc.cluster.local
+            - name: CATALOG_HOST
+              value: catalog-service.scaleshop.svc.cluster.local
+            - name: CART_HOST
+              value: cart-service.scaleshop.svc.cluster.local
+          ports:
+            - containerPort: 80
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: edge
+  namespace: scaleshop
+spec:
+  type: NodePort
+  selector:
+    app: edge
+  ports:
+    - port: 80
+      targetPort: 80
+      nodePort: 30080
